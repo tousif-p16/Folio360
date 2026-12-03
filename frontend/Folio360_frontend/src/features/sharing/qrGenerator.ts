@@ -1,5 +1,5 @@
 /**
- * Pure TypeScript ISO/IEC 18004 QR Code Generator (Byte mode, ECC Level M, Versions 1-6).
+ * Pure TypeScript ISO/IEC 18004 QR Code Generator (Byte mode, ECC Level M, Versions 1-12).
  * Generates scannable QR matrices, SVG strings, and PNG downloads without third-party APIs.
  */
 
@@ -61,7 +61,7 @@ interface QrVersionSpec {
   alignPos: number[];
 }
 
-// Level M specifications for Versions 1-8 (supports up to 152 bytes in Byte mode)
+// Level M specifications for Versions 1-12 (supports up to 287 bytes in Byte mode)
 const QR_SPECS: QrVersionSpec[] = [
   { version: 1, size: 21, dataCodewords: 16, eccCodewords: 10, blocks: 1, alignPos: [] },
   { version: 2, size: 25, dataCodewords: 28, eccCodewords: 16, blocks: 1, alignPos: [6, 18] },
@@ -71,6 +71,10 @@ const QR_SPECS: QrVersionSpec[] = [
   { version: 6, size: 41, dataCodewords: 108, eccCodewords: 16, blocks: 4, alignPos: [6, 34] },
   { version: 7, size: 45, dataCodewords: 124, eccCodewords: 18, blocks: 4, alignPos: [6, 22, 38] },
   { version: 8, size: 49, dataCodewords: 154, eccCodewords: 22, blocks: 4, alignPos: [6, 24, 42] },
+  { version: 9, size: 53, dataCodewords: 182, eccCodewords: 22, blocks: 5, alignPos: [6, 26, 46] },
+  { version: 10, size: 57, dataCodewords: 216, eccCodewords: 26, blocks: 5, alignPos: [6, 28, 50] },
+  { version: 11, size: 61, dataCodewords: 254, eccCodewords: 30, blocks: 5, alignPos: [6, 30, 54] },
+  { version: 12, size: 65, dataCodewords: 290, eccCodewords: 22, blocks: 8, alignPos: [6, 32, 58] },
 ];
 
 // Precomputed 15-bit BCH format strings for Level M (00) + Masks 0..7
@@ -81,8 +85,12 @@ const FORMAT_BITS_M = [
 function encodeBytePayload(text: string): { spec: QrVersionSpec; bits: number[] } {
   const bytes = Array.from(new TextEncoder().encode(text));
   const spec =
-    QR_SPECS.find((s) => bytes.length + 2 <= s.dataCodewords) ??
+    QR_SPECS.find((s) => bytes.length + (s.version >= 10 ? 3 : 2) <= s.dataCodewords) ??
     QR_SPECS[QR_SPECS.length - 1];
+
+  const countBits = spec.version >= 10 ? 16 : 8;
+  const overheadBytes = countBits === 16 ? 3 : 2;
+  const maxBytes = Math.min(bytes.length, spec.dataCodewords - overheadBytes);
 
   const bitBuf: number[] = [];
   const pushBits = (val: number, len: number) => {
@@ -91,10 +99,9 @@ function encodeBytePayload(text: string): { spec: QrVersionSpec; bits: number[] 
     }
   };
 
-  // Mode indicator 0100 (Byte) + 8-bit char count
+  // Mode indicator 0100 (Byte) + char count
   pushBits(0b0100, 4);
-  const maxBytes = Math.min(bytes.length, spec.dataCodewords - 2);
-  pushBits(maxBytes, 8);
+  pushBits(maxBytes, countBits);
   for (let i = 0; i < maxBytes; i += 1) {
     pushBits(bytes[i], 8);
   }
@@ -224,6 +231,22 @@ function buildMatrix(spec: QrVersionSpec): {
     setFn(n - 1 - i, 8, false);
   }
   setFn(n - 8, 8, true);
+
+  // Version information blocks for Version 7+
+  if (spec.version >= 7) {
+    let rem = spec.version;
+    for (let i = 0; i < 12; i += 1) {
+      rem = (rem << 1) ^ (((rem >>> 11) & 1) * 0x1f25);
+    }
+    const versionBits = (spec.version << 12) | rem;
+    for (let i = 0; i < 18; i += 1) {
+      const bit = ((versionBits >>> i) & 1) === 1;
+      const a = Math.floor(i / 3);
+      const b = n - 11 + (i % 3);
+      setFn(a, b, bit);
+      setFn(b, a, bit);
+    }
+  }
 
   return { modules, isFunction };
 }

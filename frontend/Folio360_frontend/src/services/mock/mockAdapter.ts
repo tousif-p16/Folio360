@@ -2561,6 +2561,10 @@ async function handleMockRequest(
       bio: prof.bio,
       avatar_url: prof.avatar_url,
       location: vis.public_contact.show_location ? prof.location ?? undefined : undefined,
+      college: vis.public_sections.education ? prof.college ?? null : null,
+      department: vis.public_sections.education ? prof.department ?? null : null,
+      academic_year: vis.public_sections.education ? prof.academic_year ?? null : null,
+      graduation_year: vis.public_sections.education ? prof.graduation_year ?? null : null,
       contact_email: vis.public_contact.show_email ? prof.contact_email ?? undefined : undefined,
       phone: vis.public_contact.show_phone ? prof.phone ?? undefined : undefined,
       links: {

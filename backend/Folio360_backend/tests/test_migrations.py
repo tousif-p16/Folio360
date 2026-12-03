@@ -561,6 +561,11 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "links",
             "avatar_storage_key",
             "avatar_mime_type",
+            # 0023_profile_academics_resumes
+            "college",
+            "department",
+            "academic_year",
+            "graduation_year",
         }
         assert up_cols["visibility_settings"]["nullable"] is False
         assert up_cols["theme_preference"]["nullable"] is False
@@ -616,6 +621,11 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "ck_user_profiles_headline_valid",
             "ck_user_profiles_location_valid",
             "ck_user_profiles_links_object",
+            # 0023_profile_academics_resumes
+            "ck_user_profiles_college_valid",
+            "ck_user_profiles_department_valid",
+            "ck_user_profiles_academic_year_valid",
+            "ck_user_profiles_graduation_year_range",
         }
         up_fks = head_inspector.get_foreign_keys("user_profiles")
         assert len(up_fks) == 1

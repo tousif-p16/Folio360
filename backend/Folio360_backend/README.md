@@ -26,11 +26,18 @@ This repository houses the core Phase 0 backend API service (Stages 1, 2, 3A, 3B
 - **Validation & Settings:** Pydantic v2 & `pydantic-settings`
 - **Server Runtime:** Uvicorn with `uvloop` (`python -m app.server`)
 - **Database & ORM:** PostgreSQL 17, synchronous SQLAlchemy 2.0, `psycopg` v3 (`postgresql+psycopg://...`)
-- **Migrations:** Alembic linear chain:
-  1. `0001_create_users` (Stage 2 baseline)
-  2. `0002_add_core_auth_tables` (Stage 3A users extension, `email_verification_tokens`, `refresh_sessions`)
-  3. `0003_add_password_reset_tokens` (Stage 3B `password_reset_tokens`)
-  4. `0004_add_oauth_tables` (Stage 3C `oauth_accounts`, `oauth_states`, `oauth_exchange_codes`)
+- **Migrations:** Alembic linear chain (`0001_create_users` through `0023_profile_academics_resumes`), covering Auth, OAuth, Profiles, Education, Documents & Analyses, Projects & GitHub, Skills, Certificates & Achievements, Experiences, Account Security, **Resume Studio (`resumes`)**, and **Sharing & Portfolio Analytics (`share_links`, `portfolio_view_events`, `portfolio_view_daily_stats`)**.
+  - On any new environment or laptop, always run migrations before starting the API server:
+    ```bash
+    # Local host .venv (requires MIGRATION_DATABASE_URL in .env)
+    python -m alembic upgrade head
+    python -m alembic check
+    ```
+    Or via Docker Compose:
+    ```bash
+    docker compose --profile tools run --rm migrator
+    docker compose --profile tools run --rm migrator python -m alembic check
+    ```
 - **Cryptography & Integrations:** `argon2-cffi` (Argon2id), `PyJWT[crypto]` (`HS256` session JWTs + `RS256` Google ID token verification via `HttpxJWKClient`), `cryptography` (AES-256-GCM PKCE verifier encryption with key-rotation grace window), `httpx` (bounded streaming transport), `resend` (verification and password-reset emails).
 
 ### Module Layout

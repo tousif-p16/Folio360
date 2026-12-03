@@ -355,3 +355,36 @@ def test_multiline_bio_and_activity_description_normalization_and_control_char_p
         ProfileActivityInput(key="other", label="Mentor\nLead")
     with pytest.raises(ValidationError):
         ProfileUpdateRequest(interests=["Python\n3"])
+
+
+def test_profile_academic_fields_validation_and_response_schema() -> None:
+    """College, department, academic_year, and graduation_year validate bounds and normalize whitespace."""
+    req = ProfileUpdateRequest(
+        college="  RV College of Engineering  ",
+        department="  Computer Science & Engineering ",
+        academic_year=" 3rd Year · Semester 6 ",
+        graduation_year=2027,
+    )
+    assert req.college == "RV College of Engineering"
+    assert req.department == "Computer Science & Engineering"
+    assert req.academic_year == "3rd Year · Semester 6"
+    assert req.graduation_year == 2027
+
+    blank_req = ProfileUpdateRequest(college="   ", department="", academic_year="  ")
+    assert blank_req.college is None
+    assert blank_req.department is None
+    assert blank_req.academic_year is None
+
+    for bad_grad in (1949, 2101):
+        with pytest.raises(ValidationError):
+            ProfileUpdateRequest(graduation_year=bad_grad)
+
+    with pytest.raises(ValidationError):
+        ProfileUpdateRequest(college="x" * 201)
+    with pytest.raises(ValidationError):
+        ProfileUpdateRequest(department="d" * 151)
+    with pytest.raises(ValidationError):
+        ProfileUpdateRequest(academic_year="y" * 61)
+
+    for field in ("college", "department", "academic_year", "graduation_year"):
+        assert field in PrivateProfileResponse.model_fields

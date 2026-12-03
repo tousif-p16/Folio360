@@ -1,6 +1,7 @@
 """Public profile routes under /api/v1/public/* with strict private-record filtering."""
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+import math
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,9 +16,11 @@ from app.schemas.document import DocumentRef
 from app.schemas.public import (
     PublicProfileAcademics,
     PublicProfileAchievement,
+    PublicProfileCard,
     PublicProfileCertificate,
     PublicProfileEducation,
     PublicProfileExperience,
+    PublicProfileExploreResponse,
     PublicProfileLinks,
     PublicProfileProject,
     PublicProfileProjectImage,
@@ -38,6 +41,102 @@ router = APIRouter(prefix="/public", tags=["Public Profiles"])
 
 
 @router.get(
+    "/profiles/explore",
+    response_model=PublicProfileExploreResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(rate_limit_dependency("public:explore", limit=60, window_seconds=900))
+    ],
+    summary="List discoverable public Folio360 profiles",
+)
+def explore_public_profiles(
+    q: str | None = Query(default=None, max_length=100),
+    skill: str | None = Query(default=None, max_length=60),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=12, ge=1, le=50),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_current_settings),
+) -> PublicProfileExploreResponse:
+    """Return paginated public profiles opted into Explore discovery."""
+    profiles = list(
+        db.execute(
+            select(UserProfile)
+            .where(
+                UserProfile.profile_completed.is_(True),
+                UserProfile.slug.is_not(None),
+            )
+            .order_by(UserProfile.updated_at.desc())
+            .limit(200)
+        )
+        .scalars()
+        .all()
+    )
+
+    q_lower = q.strip().lower() if q else ""
+    skill_lower = skill.strip().lower() if skill else ""
+
+    discoverable_profiles = []
+    for prof in profiles:
+        vis = profile_service.resolve_visibility_settings(prof.visibility_settings)
+        if not vis["public_enabled"] or not vis["discoverable"]:
+            continue
+        if q_lower:
+            haystack = " ".join(
+                part for part in (prof.full_name, prof.headline, prof.slug, prof.college) if part
+            ).lower()
+            if q_lower not in haystack:
+                continue
+        discoverable_profiles.append((prof, vis))
+
+    user_ids = [prof.user_id for prof, _ in discoverable_profiles]
+    skills_by_user: dict[object, list[str]] = {uid: [] for uid in user_ids}
+    if user_ids:
+        skill_rows = list(
+            db.execute(
+                select(Skill.user_id, Skill.name)
+                .where(Skill.user_id.in_(user_ids))
+                .order_by(Skill.created_at.desc())
+            ).all()
+        )
+        for uid, sname in skill_rows:
+            bucket = skills_by_user.setdefault(uid, [])
+            if sname not in bucket:
+                bucket.append(sname)
+
+    cards: list[PublicProfileCard] = []
+    for prof, vis in discoverable_profiles:
+        user_skills = skills_by_user.get(prof.user_id, [])
+        if skill_lower and not any(skill_lower in s.lower() for s in user_skills):
+            continue
+        show_photo = bool(vis["public_sections"].get("show_photo", True))
+        show_skills = bool(vis["public_sections"].get("skills", True))
+        cards.append(
+            PublicProfileCard(
+                slug=prof.slug or "",
+                full_name=prof.full_name or prof.slug or "",
+                headline=prof.headline,
+                avatar_url=(
+                    profile_service.resolve_public_avatar_url(prof, settings=settings)
+                    if show_photo
+                    else None
+                ),
+                top_skills=user_skills[:5] if show_skills else [],
+            )
+        )
+
+    total = len(cards)
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    offset = (page - 1) * page_size
+    return PublicProfileExploreResponse(
+        items=cards[offset : offset + page_size],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
+
+
+@router.get(
     "/profiles/{slug}",
     response_model=PublicProfileResponse,
     status_code=status.HTTP_200_OK,
@@ -49,11 +148,13 @@ router = APIRouter(prefix="/public", tags=["Public Profiles"])
 def get_public_profile(
     slug: str,
     request: Request,
+    response: Response,
     src: str | None = Query(default=None, max_length=24),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_current_settings),
 ) -> PublicProfileResponse:
     """Return publicly visible profile sections for slug, strictly excluding private items."""
+    response.headers["Cache-Control"] = "no-store"
     cleaned_slug = normalize_slug(slug.lstrip("@"))
     profile = db.execute(
         select(UserProfile).where(UserProfile.slug == cleaned_slug)
@@ -292,6 +393,10 @@ def get_public_profile(
             if sections_cfg.get("show_photo", True)
             else None
         ),
+        college=profile.college if sections_cfg.get("education", True) else None,
+        department=profile.department if sections_cfg.get("education", True) else None,
+        academic_year=profile.academic_year if sections_cfg.get("education", True) else None,
+        graduation_year=profile.graduation_year if sections_cfg.get("education", True) else None,
         location=profile.location if contact_cfg["show_location"] else None,
         contact_email=profile.contact_email if contact_cfg["show_email"] else None,
         phone=profile.phone if contact_cfg["show_phone"] else None,

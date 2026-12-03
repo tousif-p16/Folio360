@@ -1,34 +1,79 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   ArrowUpRight,
+  Award,
+  BookOpen,
+  Briefcase,
+  Camera,
   Check,
-  CheckCircle2,
+  Code2,
   Copy,
+  Edit3,
   ExternalLink,
-  ImagePlus,
+  FileText,
+  FolderGit2,
+  Globe,
+  GraduationCap,
   Lock,
+  Mail,
+  MapPin,
+  Phone,
   Plus,
+  ShieldCheck,
+  Sparkles,
   Trash2,
+  User,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { StrandCanvas } from '@/design/strands/StrandCanvas';
 import { validateFullName, validateUsername } from '@/features/auth/validation';
-import { profileService } from '@/services/api';
+import type { WorkspaceOutletContext } from '@/layouts/WorkspaceLayout';
+import {
+  achievementsService,
+  certificatesService,
+  documentsService,
+  educationService,
+  experienceService,
+  profileService,
+  projectsService,
+  skillsService,
+} from '@/services/api';
+import type { SkillRecord } from '@/services/api/skills.service';
 import { ApiClientError } from '@/services/http';
 import type {
+  Achievement,
   ActivityCategory,
+  Certificate,
+  Completeness,
   CurrentActivityItem,
+  Document,
+  Education,
+  Experience,
   Profile,
   ProfileLinkItem,
+  Project,
   PublicSettings,
 } from '@/types/api';
 import { ACTIVITY_OPTIONS, resolveAvatarUrl } from './profileHelpers';
 import { InterestsSelector } from './InterestsSelector';
 import { ProfilePictureEditorModal } from './ProfilePictureEditorModal';
+
+type ProfileViewMode = 'dashboard' | 'edit';
+
+const PUBLIC_SECTION_CONTROLS = [
+  ['show_photo', 'Profile Photo'],
+  ['show_summary', 'Headline & Bio'],
+  ['education', 'Academic & Education'],
+  ['projects', 'Projects'],
+  ['skills', 'Skills'],
+  ['experience', 'Experience'],
+  ['certificates', 'Certificates'],
+  ['achievements', 'Achievements'],
+  ['show_github', 'GitHub Link'],
+] as const;
 
 function isValidHttpUrl(value: string): boolean {
   if (!value.trim()) return true;
@@ -40,177 +85,179 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
-interface ToggleRowProps {
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
+function isValidEmail(value: string): boolean {
+  if (!value.trim()) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-const VisibilityToggleRow: React.FC<ToggleRowProps> = ({
-  id,
-  label,
-  description,
-  checked,
-  disabled = false,
-  onChange,
-}) => (
-  <label
-    htmlFor={id}
-    className={`flex items-start justify-between gap-4 py-3.5 ${
-      disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-    }`}
-  >
-    <div className="min-w-0">
-      <p className="text-sm font-medium text-[var(--text-primary)]">{label}</p>
-      <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{description}</p>
-    </div>
-    <button
-      id={id}
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => !disabled && onChange(!checked)}
-      className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:cursor-not-allowed ${
-        checked
-          ? 'border-[var(--btn-primary-bg)] bg-[var(--btn-primary-bg)]'
-          : 'border-[var(--border-medium)] bg-[var(--bg-secondary)]'
-      }`}
-    >
-      <span
-        className={`inline-block h-4 w-4 rounded-full transition-transform ${
-          checked
-            ? 'translate-x-5.5 bg-[var(--btn-primary-text)]'
-            : 'translate-x-1 bg-[var(--text-secondary)]'
-        }`}
-      />
-    </button>
-  </label>
-);
+function formatShortDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString(undefined, {
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 export const ProfilePage: React.FC = () => {
   const { user, refreshUser } = useAuth();
+  const workspaceCtx = useOutletContext<WorkspaceOutletContext | null>();
+  const refetchDashboard = workspaceCtx?.refetchDashboard;
 
+  const [viewMode, setViewMode] = useState<ProfileViewMode>('dashboard');
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<ApiClientError | Error | null>(null);
+  const [error, setError] = useState<ApiClientError | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [visibility, setVisibility] = useState<PublicSettings | null>(null);
+  const [completeness, setCompleteness] = useState<Completeness | null>(null);
+
+  // Portfolio / Student Dashboard data
+  const [educations, setEducations] = useState<Education[]>([]);
+  const [skills, setSkills] = useState<SkillRecord[]>([]);
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [experiences, setExperiences] = useState<Experience[]>([]);
+
+  // Form fields (connected to PATCH /profile/me)
+  const [fullName, setFullName] = useState('');
+  const [headline, setHeadline] = useState('');
+  const [bio, setBio] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [location, setLocation] = useState('');
+  const [college, setCollege] = useState('');
+  const [department, setDepartment] = useState('');
+  const [academicYear, setAcademicYear] = useState('');
+  const [graduationYear, setGraduationYear] = useState('');
+  const [website, setWebsite] = useState('');
+  const [linkedin, setLinkedin] = useState('');
+  const [github, setGithub] = useState('');
+  const [customLinks, setCustomLinks] = useState<ProfileLinkItem[]>([]);
+  const [interests, setInterests] = useState<string[]>([]);
+  const [selectedActivities, setSelectedActivities] = useState<ActivityCategory[]>([]);
+  const [activityDescriptions, setActivityDescriptions] = useState<
+    Partial<Record<ActivityCategory, string>>
+  >({});
+  const [otherActivityLabel, setOtherActivityLabel] = useState('');
+
+  // Public Handle & Avatar state
+  const [username, setUsername] = useState('');
+  const [savedUsername, setSavedUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<
+    'idle' | 'checking' | 'available' | 'taken' | 'invalid'
+  >('idle');
+  const [usernameError, setUsernameError] = useState<string | undefined>();
+  const [savingUsername, setSavingUsername] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
 
-  // Identity
-  const [fullName, setFullName] = useState('');
-  const [username, setUsername] = useState('');
-  const [savedUsername, setSavedUsername] = useState('');
-  const [usernameStatus, setUsernameStatus] = useState<
-    'unchanged' | 'checking' | 'available' | 'unavailable'
-  >('unchanged');
-  const [usernameError, setUsernameError] = useState<string | undefined>();
-  const [savingUsername, setSavingUsername] = useState(false);
-  const [headline, setHeadline] = useState('');
-  const [bio, setBio] = useState('');
-  const [location, setLocation] = useState('');
-  const [interests, setInterests] = useState<string[]>([]);
-  const [selectedActivities, setSelectedActivities] = useState<
-    Partial<Record<ActivityCategory, CurrentActivityItem>>
-  >({});
+  const hydrateProfileForm = useCallback((prof: Profile) => {
+    setProfile(prof);
+    setFullName(prof.full_name ?? '');
+    setHeadline(prof.headline ?? '');
+    setBio(prof.bio ?? '');
+    setDateOfBirth(prof.date_of_birth ?? '');
+    setContactEmail(prof.contact_email ?? '');
+    setPhone(prof.phone ?? '');
+    setLocation(prof.location ?? '');
+    setCollege(prof.college ?? '');
+    setDepartment(prof.department ?? '');
+    setAcademicYear(prof.academic_year ?? '');
+    setGraduationYear(prof.graduation_year ? String(prof.graduation_year) : '');
+    setWebsite(prof.website ?? '');
+    setLinkedin(prof.links?.linkedin ?? '');
+    setGithub(prof.links?.github ?? '');
+    setCustomLinks(prof.links?.other ?? []);
+    setInterests(prof.interests ?? []);
 
-  // Contact
-  const [contactEmail, setContactEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [website, setWebsite] = useState('');
-
-  // Social
-  const [linkedin, setLinkedin] = useState('');
-  const [github, setGithub] = useState('');
-  const [portfolioUrl, setPortfolioUrl] = useState('');
-  const [additionalLinks, setAdditionalLinks] = useState<ProfileLinkItem[]>([]);
-
-  // Public visibility
-  const [visibility, setVisibility] = useState<PublicSettings | null>(null);
-
-  // Save state
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
-
-  const hydrateForm = useCallback((profile: Profile, vis: PublicSettings) => {
-    const links = profile.links ?? { other: [] };
-    const otherLinks = Array.isArray(links.other) ? links.other : [];
-
-    setAvatarUrl(profile.avatar_url ?? null);
-    setFullName(profile.full_name ?? '');
-    setUsername(profile.slug || '');
-    setSavedUsername(profile.slug || '');
-    setUsernameStatus('unchanged');
-    setUsernameError(undefined);
-    setHeadline(profile.headline ?? '');
-    setBio(profile.bio ?? '');
-    setLocation(profile.location ?? '');
-    setInterests(Array.isArray(profile.interests) ? profile.interests : []);
-    const activityMap: Partial<Record<ActivityCategory, CurrentActivityItem>> = {};
-    if (Array.isArray(profile.current_activities)) {
-      for (const item of profile.current_activities) {
-        activityMap[item.key] = item;
-      }
+    const activities = prof.current_activities ?? [];
+    setSelectedActivities(activities.map((a) => a.key));
+    const descMap: Partial<Record<ActivityCategory, string>> = {};
+    for (const item of activities) {
+      if (item.description) descMap[item.key] = item.description;
+      if (item.key === 'other' && item.label) setOtherActivityLabel(item.label);
     }
-    setSelectedActivities(activityMap);
-    setContactEmail(profile.contact_email ?? '');
-    setPhone(profile.phone ?? '');
-    setWebsite(profile.website ?? '');
-    setLinkedin(links.linkedin ?? '');
-    setGithub(links.github ?? '');
+    setActivityDescriptions(descMap);
 
-    const portfolioEntry = otherLinks.find(
-      (item) => item.label.trim().toLowerCase() === 'portfolio',
-    );
-    setPortfolioUrl(portfolioEntry?.url ?? '');
-    setAdditionalLinks(
-      otherLinks.filter(
-        (item) => item.label.trim().toLowerCase() !== 'portfolio',
-      ),
-    );
-    setVisibility(vis);
+    setUsername(prof.slug ?? '');
+    setSavedUsername(prof.slug ?? '');
+    setAvatarUrl(prof.avatar_url ?? null);
   }, []);
 
-  const loadData = useCallback(async () => {
+  const loadProfileData = useCallback(async () => {
     setLoading(true);
-    setLoadError(null);
+    setError(null);
     try {
-      const [profile, vis] = await Promise.all([
+      const [
+        prof,
+        vis,
+        comp,
+        eduRes,
+        skillsRes,
+        certRes,
+        achRes,
+        projRes,
+        docRes,
+        expRes,
+      ] = await Promise.all([
         profileService.getMe(),
         profileService.getVisibility(),
+        profileService.getCompleteness().catch(() => null),
+        educationService.list({ page: 1, page_size: 20 }).catch(() => ({ items: [] as Education[] })),
+        skillsService.listMySkills({ page: 1, page_size: 100 }).catch(() => ({ items: [] as SkillRecord[] })),
+        certificatesService.list({ page: 1, page_size: 20 }).catch(() => ({ items: [] as Certificate[] })),
+        achievementsService.list({ page: 1, page_size: 20 }).catch(() => ({ items: [] as Achievement[] })),
+        projectsService.list({ page: 1, page_size: 20 }).catch(() => ({ items: [] as Project[] })),
+        documentsService.list({ page: 1, page_size: 20 }).catch(() => ({ items: [] as Document[] })),
+        experienceService.list({ page: 1, page_size: 20 }).catch(() => ({ items: [] as Experience[] })),
       ]);
-      hydrateForm(profile, vis);
+
+      hydrateProfileForm(prof);
+      setVisibility(vis);
+      setCompleteness(comp);
+      setEducations(eduRes.items ?? []);
+      setSkills(skillsRes.items ?? []);
+      setCertificates(certRes.items ?? []);
+      setAchievements(achRes.items ?? []);
+      setProjects(projRes.items ?? []);
+      setDocuments(docRes.items ?? []);
+      setExperiences(expRes.items ?? []);
     } catch (err) {
-      setLoadError(
-        err instanceof Error ? err : new ApiClientError(500, 'INTERNAL_ERROR', 'Unable to load profile.'),
+      setError(
+        err instanceof ApiClientError
+          ? err
+          : new ApiClientError(500, 'PROFILE_LOAD_ERROR', 'Unable to load your student profile.'),
       );
     } finally {
       setLoading(false);
     }
-  }, [hydrateForm]);
+  }, [hydrateProfileForm]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    void loadProfileData();
+  }, [loadProfileData]);
 
-  // Debounced username availability check when username differs from saved
+  // Debounced username/slug availability check
   useEffect(() => {
-    if (username === savedUsername) {
-      setUsernameStatus('unchanged');
+    if (!username || username === savedUsername) {
+      setUsernameStatus('idle');
       setUsernameError(undefined);
       return;
     }
-
-    const err = validateUsername(username);
-    if (err) {
-      setUsernameStatus('unavailable');
-      setUsernameError(err);
+    const validationErr = validateUsername(username);
+    if (validationErr) {
+      setUsernameStatus('invalid');
+      setUsernameError(validationErr);
       return;
     }
 
@@ -226,14 +273,14 @@ export const ProfilePage: React.FC = () => {
           setUsernameStatus('available');
           setUsernameError(undefined);
         } else {
-          setUsernameStatus('unavailable');
-          setUsernameError(res.reason || 'This username is unavailable.');
+          setUsernameStatus('taken');
+          setUsernameError(res.reason || 'That username is already taken.');
         }
       } catch {
         if (!active) return;
-        setUsernameStatus('unchanged');
+        setUsernameStatus('idle');
       }
-    }, 280);
+    }, 320);
 
     return () => {
       active = false;
@@ -253,14 +300,14 @@ export const ProfilePage: React.FC = () => {
     setSaveSuccess(null);
     try {
       const updated = await profileService.updateSlug(username);
-      setSavedUsername(updated.slug);
-      setUsername(updated.slug);
-      setUsernameStatus('unchanged');
+      hydrateProfileForm(updated);
+      setUsernameStatus('idle');
       await refreshUser();
-      setSaveSuccess(`Username updated to /@${updated.slug}`);
-    } catch (errObj) {
-      setUsernameError(
-        errObj instanceof ApiClientError ? errObj.message : 'Unable to update username.',
+      refetchDashboard?.();
+      setSaveSuccess(`Public portfolio link updated to /@${updated.slug}.`);
+    } catch (e) {
+      setSaveError(
+        e instanceof ApiClientError ? e.message : 'Unable to update your public username.',
       );
     } finally {
       setSavingUsername(false);
@@ -268,96 +315,9 @@ export const ProfilePage: React.FC = () => {
   };
 
   const toggleActivity = (key: ActivityCategory) => {
-    setSelectedActivities((prev) => {
-      const next = { ...prev };
-      if (next[key]) {
-        delete next[key];
-      } else {
-        next[key] = { key, label: key === 'other' ? '' : undefined, description: '' };
-      }
-      return next;
-    });
-    if (key === 'other') {
-      setFieldErrors((prev) => ({ ...prev, otherLabel: '', [`activity_${key}`]: '' }));
-    } else {
-      setFieldErrors((prev) => ({ ...prev, [`activity_${key}`]: '' }));
-    }
-  };
-
-  const updateActivityField = (
-    key: ActivityCategory,
-    field: 'label' | 'description',
-    value: string,
-  ) => {
-    setSelectedActivities((prev) => {
-      const current = prev[key];
-      if (!current) return prev;
-      return {
-        ...prev,
-        [key]: { ...current, [field]: value },
-      };
-    });
-    if (key === 'other' && field === 'label') {
-      setFieldErrors((prev) => ({ ...prev, otherLabel: '' }));
-    }
-    if (field === 'description') {
-      setFieldErrors((prev) => ({ ...prev, [`activity_${key}`]: '' }));
-    }
-  };
-
-  const validateAllFields = (): Record<string, string> => {
-    const errors: Record<string, string> = {};
-    const nameErr = validateFullName(fullName);
-    if (nameErr) errors.full_name = nameErr;
-
-    if (headline.trim().length > 120) {
-      errors.headline = 'Headline must be 120 characters or fewer.';
-    }
-    if (bio.trim().length > 1000) {
-      errors.bio = 'Biography must be 1000 characters or fewer.';
-    }
-    if (location.trim().length > 120) {
-      errors.location = 'Location must be 120 characters or fewer.';
-    }
-    if (contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())) {
-      errors.contact_email = 'Enter a valid contact email address.';
-    }
-    if (phone.trim().length > 32) {
-      errors.phone = 'Phone number must be 32 characters or fewer.';
-    }
-    if (!isValidHttpUrl(website)) {
-      errors.website = 'Website must start with http:// or https://.';
-    }
-    if (!isValidHttpUrl(linkedin)) {
-      errors.linkedin = 'LinkedIn URL must start with http:// or https://.';
-    }
-    if (!isValidHttpUrl(github)) {
-      errors.github = 'GitHub URL must start with http:// or https://.';
-    }
-    if (!isValidHttpUrl(portfolioUrl)) {
-      errors.portfolio = 'Portfolio URL must start with http:// or https://.';
-    }
-    additionalLinks.forEach((link, idx) => {
-      if ((link.label.trim() && !link.url.trim()) || (!link.label.trim() && link.url.trim())) {
-        errors[`link_${idx}`] = 'Both label and URL are required for each link.';
-      } else if (link.url.trim() && !isValidHttpUrl(link.url)) {
-        errors[`link_${idx}`] = 'URL must start with http:// or https://.';
-      }
-    });
-    const otherActivity = selectedActivities.other;
-    if (otherActivity) {
-      const customLabel = otherActivity.label?.trim() ?? '';
-      if (customLabel.length < 2 || customLabel.length > 80) {
-        errors.otherLabel = 'Custom activity label must be between 2 and 80 characters.';
-      }
-    }
-    for (const opt of ACTIVITY_OPTIONS) {
-      const entry = selectedActivities[opt.key];
-      if (entry?.description && entry.description.trim().length > 200) {
-        errors[`activity_${opt.key}`] = 'Activity description must be 200 characters or fewer.';
-      }
-    }
-    return errors;
+    setSelectedActivities((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -367,66 +327,109 @@ export const ProfilePage: React.FC = () => {
     setSaveError(null);
     setSaveSuccess(null);
 
-    const errors = validateAllFields();
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) {
-      setSaveError('Please resolve the highlighted fields before saving.');
+    const nameErr = validateFullName(fullName);
+    if (nameErr) {
+      setSaveError(nameErr);
       return;
+    }
+    if (!isValidEmail(contactEmail)) {
+      setSaveError('Contact email must be a valid email address.');
+      return;
+    }
+    if (phone.trim() && (phone.trim().length < 5 || phone.trim().length > 30)) {
+      setSaveError('Phone number must be between 5 and 30 characters.');
+      return;
+    }
+
+    let parsedGradYear: number | null = null;
+    if (graduationYear.trim()) {
+      const numericYear = Number(graduationYear.trim());
+      if (!Number.isInteger(numericYear) || numericYear < 1950 || numericYear > 2100) {
+        setSaveError('Graduation year must be a valid four-digit year (1950–2100).');
+        return;
+      }
+      parsedGradYear = numericYear;
+    }
+
+    if (!isValidHttpUrl(website)) {
+      setSaveError('Website must start with https:// or http://.');
+      return;
+    }
+    if (!isValidHttpUrl(linkedin)) {
+      setSaveError('LinkedIn URL must start with https:// or http://.');
+      return;
+    }
+    if (!isValidHttpUrl(github)) {
+      setSaveError('GitHub URL must start with https:// or http://.');
+      return;
+    }
+    for (const item of customLinks) {
+      if (item.url.trim() && !isValidHttpUrl(item.url)) {
+        setSaveError(`Custom link "${item.label || item.url}" must start with https:// or http://.`);
+        return;
+      }
     }
 
     setSaving(true);
     try {
-      const cleanOtherLinks: ProfileLinkItem[] = [];
-      if (portfolioUrl.trim()) {
-        cleanOtherLinks.push({ label: 'Portfolio', url: portfolioUrl.trim() });
-      }
-      for (const item of additionalLinks) {
-        if (item.label.trim() && item.url.trim()) {
-          cleanOtherLinks.push({ label: item.label.trim(), url: item.url.trim() });
-        }
-      }
+      const activityPayload: CurrentActivityItem[] = selectedActivities.map((key) => ({
+        key,
+        ...(key === 'other' && otherActivityLabel.trim()
+          ? { label: otherActivityLabel.trim() }
+          : {}),
+        ...(activityDescriptions[key]?.trim()
+          ? { description: activityDescriptions[key]!.trim() }
+          : {}),
+      }));
 
-      const currentActivitiesPayload: CurrentActivityItem[] = ACTIVITY_OPTIONS.filter((opt) =>
-        Boolean(selectedActivities[opt.key]),
-      ).map((opt) => {
-        const entry = selectedActivities[opt.key]!;
-        return {
-          key: opt.key,
-          ...(opt.key === 'other' ? { label: entry.label?.trim() || null } : {}),
-          description: entry.description?.trim() || null,
-        };
-      });
+      const cleanedCustomLinks = customLinks
+        .filter((l) => l.label.trim() && l.url.trim())
+        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }));
 
-      const [updatedProfile, updatedVis] = await Promise.all([
+      const [updatedProfile, updatedVis, updatedComp] = await Promise.all([
         profileService.updateMe({
           full_name: fullName.trim(),
+          date_of_birth: dateOfBirth.trim() || null,
           headline: headline.trim() || null,
           bio: bio.trim() || null,
-          location: location.trim() || null,
           contact_email: contactEmail.trim() || null,
           phone: phone.trim() || null,
+          location: location.trim() || null,
+          college: college.trim() || null,
+          department: department.trim() || null,
+          academic_year: academicYear.trim() || null,
+          graduation_year: parsedGradYear,
           website: website.trim() || null,
           links: {
-            linkedin: linkedin.trim() || undefined,
-            github: github.trim() || undefined,
-            other: cleanOtherLinks,
+            ...(linkedin.trim() ? { linkedin: linkedin.trim() } : {}),
+            ...(github.trim() ? { github: github.trim() } : {}),
+            other: cleanedCustomLinks,
           },
           interests,
-          current_activities: currentActivitiesPayload,
+          current_activities: activityPayload,
         }),
-        profileService.updateVisibility(visibility),
+        profileService.updateVisibility({
+          public_enabled: visibility.public_enabled,
+          discoverable: visibility.discoverable,
+          public_sections: visibility.public_sections,
+          public_contact: visibility.public_contact,
+        }),
+        profileService.getCompleteness().catch(() => completeness),
       ]);
 
-      hydrateForm(updatedProfile, updatedVis);
+      hydrateProfileForm(updatedProfile);
+      setVisibility(updatedVis);
+      if (updatedComp) setCompleteness(updatedComp);
       await refreshUser();
-      setSaveSuccess('Profile and visibility settings saved.');
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        const detailIssue = err.details.find((d) => d.issue)?.issue;
-        setSaveError(detailIssue || err.message);
-      } else {
-        setSaveError('Unable to save profile changes right now.');
-      }
+      refetchDashboard?.();
+      setSaveSuccess('Profile saved to database and synchronized across Sharing and QR.');
+      setViewMode('dashboard');
+    } catch (e) {
+      setSaveError(
+        e instanceof ApiClientError
+          ? e.message
+          : 'Unable to save profile changes. Please try again.',
+      );
     } finally {
       setSaving(false);
     }
@@ -439,952 +442,1369 @@ export const ProfilePage: React.FC = () => {
       setCopiedUrl(true);
       window.setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
-      // Fallback ignored if clipboard unavailable
+      setSaveError('Unable to copy link to clipboard.');
     }
   };
 
   const handleAvatarSaved = async (newUrl: string) => {
     setAvatarUrl(newUrl);
+    setProfile((prev) => (prev ? { ...prev, avatar_url: newUrl } : prev));
     await refreshUser();
-    setSaveSuccess('Profile picture updated.');
+    refetchDashboard?.();
+    setSaveSuccess('Profile photo updated.');
   };
 
   const handleAvatarRemoved = async () => {
     setAvatarUrl(null);
+    setProfile((prev) => (prev ? { ...prev, avatar_url: null } : prev));
     await refreshUser();
-    setSaveSuccess('Profile picture removed. Default strand artwork restored.');
+    refetchDashboard?.();
+    setSaveSuccess('Profile photo removed.');
   };
+
+  const resolvedAvatarUrl = resolveAvatarUrl(avatarUrl);
+  const completionPercent = useMemo(() => {
+    if (typeof completeness?.percent === 'number') {
+      return Math.min(100, Math.max(0, Math.round(completeness.percent)));
+    }
+    const dashPct = workspaceCtx?.dashboard?.completeness?.percent;
+    if (typeof dashPct === 'number') {
+      return Math.min(100, Math.max(0, Math.round(dashPct)));
+    }
+    return 0;
+  }, [completeness?.percent, workspaceCtx?.dashboard?.completeness?.percent]);
+
+  const groupedSkills = useMemo(() => {
+    const technical = skills.filter(
+      (s) => s.category === 'technical' || s.category === 'tool' || s.category === 'language',
+    );
+    const soft = skills.filter((s) => s.category === 'soft');
+    const categorizedIds = new Set([...technical, ...soft].map((s) => s.id));
+    const remaining = skills.filter((s) => !categorizedIds.has(s.id));
+    return {
+      technical: [...technical, ...remaining],
+      soft,
+    };
+  }, [skills]);
+
+  const primaryEducation = useMemo(
+    () => educations.find((e) => e.is_current) ?? educations[0] ?? null,
+    [educations],
+  );
+
+  const resolvedCollege = college || primaryEducation?.institution || null;
+  const resolvedDepartment =
+    department || primaryEducation?.branch || primaryEducation?.programme || null;
+  const resolvedGradYear =
+    graduationYear || (primaryEducation?.end_year ? String(primaryEducation.end_year) : null);
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[980px] px-6 py-10 md:px-10">
-        <LoadingState label="Loading personal profile" />
+      <div className="mx-auto max-w-[1160px] px-6 py-10 md:px-10">
+        <LoadingState label="Loading student profile" />
       </div>
     );
   }
 
-  if (loadError || !visibility) {
+  if (error) {
     return (
-      <div className="mx-auto max-w-[980px] px-6 py-10 md:px-10">
-        <ErrorState error={loadError} onRetry={loadData} />
+      <div className="mx-auto max-w-[1160px] px-6 py-10 md:px-10">
+        <ErrorState error={error} onRetry={loadProfileData} />
       </div>
     );
   }
 
-  const publicRoutePath = `/@${savedUsername}`;
-  const resolvedAvatarUrl = resolveAvatarUrl(avatarUrl);
+  const publicUrl = savedUsername ? `${window.location.origin}/@${savedUsername}` : '';
+  const displayEmail = contactEmail || user?.email || '';
 
   return (
-    <div className="mx-auto max-w-[980px] px-6 py-10 md:px-10 md:py-12">
-      {/* Header */}
+    <div className="mx-auto max-w-[1160px] px-6 py-8 md:px-10 md:py-10">
+      {/* Top Bar */}
       <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--text-secondary)]">
-            MODULE 02 — PERSONAL PROFILE
+          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--text-secondary)]">
+            STUDENT PROFILE
           </p>
-          <h1 className="mt-2 font-serif text-4xl text-[var(--text-primary)]">
-            Personal Profile
+          <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] md:text-4xl">
+            Academic Identity & Dashboard
           </h1>
-          <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-            Manage your identity, contact details, social links, and public profile visibility.
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {savedUsername && visibility.public_enabled && (
-            <PillButton to={publicRoutePath} variant="secondary" size="sm">
-              Preview Public Profile
-              <ArrowUpRight className="h-3.5 w-3.5" />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('dashboard')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                viewMode === 'dashboard'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Profile Overview
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('edit')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                viewMode === 'edit'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Edit Profile & Privacy
+            </button>
+          </div>
+          {savedUsername && visibility?.public_enabled && (
+            <PillButton to={`/@${savedUsername}`} variant="secondary" size="sm">
+              <ExternalLink className="h-3.5 w-3.5" />
+              Public View
             </PillButton>
           )}
-          <PillButton
-            type="submit"
-            form="personal-profile-form"
-            variant="primary"
-            size="sm"
-            disabled={saving}
-          >
-            {saving ? 'Saving…' : 'Save Changes'}
-          </PillButton>
         </div>
       </div>
 
+      {/* Save Feedback */}
       {saveError && (
-        <div
-          role="alert"
-          className="mt-6 flex items-start gap-2.5 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger-text)]"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-600 dark:text-red-400">
           <span>{saveError}</span>
+          <button
+            type="button"
+            onClick={() => setSaveError(null)}
+            className="font-medium underline hover:no-underline"
+          >
+            Dismiss
+          </button>
         </div>
       )}
-
       {saveSuccess && (
-        <div
-          role="status"
-          className="mt-6 flex items-start gap-2.5 rounded-lg border border-[var(--border-accent)] bg-[var(--bg-secondary)] px-4 py-3 text-xs text-[var(--text-primary)]"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-300">
           <span>{saveSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setSaveSuccess(null)}
+            className="font-medium underline hover:no-underline"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      <form id="personal-profile-form" onSubmit={handleSaveProfile} noValidate className="mt-10 space-y-12">
-        {/* SECTION 1 — IDENTITY */}
-        <section aria-labelledby="identity-heading" className="grid grid-cols-1 gap-8 md:grid-cols-12">
-          <div className="md:col-span-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent)]">
-              01
-            </p>
-            <h2 id="identity-heading" className="mt-1 font-serif text-2xl text-[var(--text-primary)]">
-              Identity
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Your name, handle, headline, and profile portrait. Without a photo, your card
-              displays Folio360&rsquo;s flowing strand artwork.
-            </p>
-          </div>
-
-          <div className="md:col-span-8 space-y-6">
-            {/* Profile Picture Preview & Controls */}
-            <div className="flex flex-col gap-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 p-5 sm:flex-row sm:items-center">
-              <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-secondary)]">
-                {resolvedAvatarUrl ? (
-                  <img
-                    src={resolvedAvatarUrl}
-                    alt={`${fullName || 'User'} profile portrait`}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <StrandCanvas variant="dashboard-card" className="h-full w-full" />
-                )}
-              </div>
-
-              <div className="flex-1">
-                <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  PROFILE PICTURE
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Square crop (1:1). Supports JPEG, PNG, and WebP up to 5 MB. Stored as a profile
-                  asset, separate from your private Document Vault.
-                </p>
-
-                <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                  <PillButton
-                    variant="secondary"
-                    size="sm"
+      {viewMode === 'dashboard' ? (
+        <div className="mt-7 space-y-6">
+          {/* A. PROFILE HEADER */}
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6 shadow-xs md:p-8">
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                <div className="relative h-24 w-24 shrink-0">
+                  <div className="h-full w-full overflow-hidden rounded-full border-2 border-[var(--border-medium)] bg-[var(--bg-secondary)]">
+                    {resolvedAvatarUrl ? (
+                      <img
+                        src={resolvedAvatarUrl}
+                        alt={fullName || 'Profile photo'}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <StrandCanvas variant="dashboard-card" className="h-full w-full" />
+                    )}
+                  </div>
+                  <button
+                    type="button"
                     onClick={() => setEditorOpen(true)}
+                    title="Edit profile photo"
+                    aria-label="Edit profile photo"
+                    className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-medium)] bg-[var(--bg-main)] text-[var(--text-primary)] shadow-sm transition-colors hover:bg-[var(--bg-secondary)]"
                   >
-                    <ImagePlus className="h-3.5 w-3.5" />
-                    {avatarUrl ? 'Edit / Replace Photo' : 'Upload Photo'}
-                  </PillButton>
+                    <Camera className="h-3.5 w-3.5" />
+                  </button>
+                </div>
 
-                  {avatarUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setEditorOpen(true)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--danger-border)] px-3.5 text-xs font-medium text-[var(--danger-text)] hover:bg-[var(--danger-bg)] cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remove
-                    </button>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="font-serif text-2xl text-[var(--text-primary)] md:text-3xl">
+                      {fullName || user?.full_name || 'Student Name'}
+                    </h2>
+                    {savedUsername && (
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                        @{savedUsername}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                    {headline || 'Add a professional headline to highlight your academic focus.'}
+                  </p>
+
+                  {(resolvedCollege || resolvedDepartment) && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-[var(--text-primary)]">
+                      <GraduationCap className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                      <span>
+                        {[resolvedCollege, resolvedDepartment].filter(Boolean).join(' · ')}
+                      </span>
+                    </div>
                   )}
+
+                  <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-[var(--text-secondary)]">
+                    {location && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {location}
+                      </span>
+                    )}
+                    {displayEmail && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {displayEmail}
+                      </span>
+                    )}
+                    {phone && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Phone className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {phone}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Full Name */}
-            <div>
-              <label
-                htmlFor="profile-full-name"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                Full Name
-              </label>
-              <input
-                id="profile-full-name"
-                type="text"
-                value={fullName}
-                onChange={(e) => {
-                  setFullName(e.target.value);
-                  if (fieldErrors.full_name) {
-                    setFieldErrors((p) => ({ ...p, full_name: '' }));
-                  }
-                }}
-                placeholder="Your full name"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.full_name && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.full_name}
-                </p>
-              )}
-            </div>
-
-            {/* Username (/@username) */}
-            <div>
-              <label
-                htmlFor="profile-username"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                Username
-              </label>
-              <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="flex flex-1 items-center rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] focus-within:border-[var(--text-primary)]">
-                  <span className="pl-3.5 pr-1 font-mono text-sm text-[var(--text-secondary)] select-none">
-                    /@
+              {/* Completion + Quick Actions */}
+              <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4 lg:w-72 shrink-0">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono uppercase tracking-wider text-[var(--text-secondary)]">
+                    Profile Completion
                   </span>
-                  <input
-                    id="profile-username"
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="your_username"
-                    className="w-full bg-transparent py-2.5 pr-3 text-sm text-[var(--text-primary)] focus:outline-none"
+                  <span className="font-mono font-semibold text-[var(--text-primary)]">
+                    {completionPercent}%
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-secondary)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
+                    style={{ width: `${completionPercent}%` }}
                   />
                 </div>
-                {username !== savedUsername && (
+                <div className="mt-1 flex flex-wrap gap-2">
                   <PillButton
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setViewMode('edit')}
+                    className="flex-1 justify-center"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    Edit Profile
+                  </PillButton>
+                  <PillButton
+                    type="button"
                     variant="secondary"
                     size="sm"
-                    onClick={handleSaveUsername}
-                    disabled={
-                      savingUsername ||
-                      usernameStatus === 'checking' ||
-                      usernameStatus === 'unavailable' ||
-                      Boolean(usernameError)
-                    }
+                    onClick={() => void handleCopyPublicUrl()}
+                    disabled={!publicUrl}
                   >
-                    {savingUsername ? 'Updating…' : 'Update username'}
+                    {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedUrl ? 'Copied' : 'Copy Link'}
                   </PillButton>
-                )}
-              </div>
-              <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
-                3–30 characters · lowercase letters, numbers, and underscores only · public format:{' '}
-                <span className="font-mono text-[var(--text-primary)]">
-                  /@{username || 'username'}
-                </span>
-              </p>
-              {usernameStatus === 'checking' && (
-                <p className="mt-1 font-mono text-[11px] text-[var(--text-secondary)]">
-                  Checking availability…
-                </p>
-              )}
-              {usernameStatus === 'available' && !usernameError && (
-                <p className="mt-1 font-mono text-[11px] text-[var(--text-primary)]">
-                  Username is available.
-                </p>
-              )}
-              {usernameError && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {usernameError}
-                </p>
-              )}
-            </div>
-
-            {/* Professional Headline */}
-            <div>
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="profile-headline"
-                  className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-                >
-                  Professional Headline
-                </label>
-                <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                  {headline.length}/120
-                </span>
-              </div>
-              <input
-                id="profile-headline"
-                type="text"
-                maxLength={120}
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                placeholder="e.g. Computer Science Student · Full-Stack Developer"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.headline && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.headline}
-                </p>
-              )}
-            </div>
-
-            {/* Biography */}
-            <div>
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="profile-bio"
-                  className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-                >
-                  Biography
-                </label>
-                <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                  {bio.length}/1000
-                </span>
-              </div>
-              <textarea
-                id="profile-bio"
-                rows={4}
-                maxLength={1000}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                placeholder="Summarize your academic focus, engineering interests, and goals."
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.bio && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.bio}
-                </p>
-              )}
-            </div>
-
-            {/* Location */}
-            <div>
-              <label
-                htmlFor="profile-location"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                Location (Optional)
-              </label>
-              <input
-                id="profile-location"
-                type="text"
-                maxLength={120}
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="e.g. Bengaluru, IN"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.location && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.location}
-                </p>
-              )}
-            </div>
-
-            {/* Interests */}
-            <InterestsSelector
-              selected={interests}
-              onChange={setInterests}
-              helperText="Search across disciplines, pick by category, or add your own custom tags."
-            />
-
-            {/* Current Activities */}
-            <div>
-              <span className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                Current Activities
-              </span>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Choose all that apply right now and add an optional short description for each.
-              </p>
-
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {ACTIVITY_OPTIONS.map((opt) => {
-                  const isSelected = Boolean(selectedActivities[opt.key]);
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => toggleActivity(opt.key)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                        isSelected
-                          ? 'border-[var(--btn-primary-bg)] bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]'
-                          : 'border-[var(--border-medium)] bg-[var(--bg-secondary)]/50 text-[var(--text-primary)] hover:border-[var(--text-primary)]'
-                      }`}
-                    >
-                      {isSelected && <Check className="h-3.5 w-3.5" />}
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {ACTIVITY_OPTIONS.some((opt) => Boolean(selectedActivities[opt.key])) && (
-                <div className="mt-3 space-y-3">
-                  {ACTIVITY_OPTIONS.filter((opt) => Boolean(selectedActivities[opt.key])).map(
-                    (opt) => {
-                      const entry = selectedActivities[opt.key]!;
-                      return (
-                        <div
-                          key={opt.key}
-                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 p-4"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--text-primary)]">
-                              {opt.label}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => toggleActivity(opt.key)}
-                              className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          </div>
-
-                          {opt.key === 'other' && (
-                            <div className="mt-2.5">
-                              <label
-                                htmlFor="profile-activity-other-label"
-                                className="mb-1 block text-xs text-[var(--text-secondary)]"
-                              >
-                                Custom activity <span className="text-[var(--danger-text)]">*</span>
-                              </label>
-                              <input
-                                id="profile-activity-other-label"
-                                type="text"
-                                maxLength={80}
-                                value={entry.label ?? ''}
-                                onChange={(e) =>
-                                  updateActivityField('other', 'label', e.target.value)
-                                }
-                                placeholder="e.g., Mentoring, Volunteering, Gap Year"
-                                aria-invalid={Boolean(fieldErrors.otherLabel)}
-                                className={`w-full rounded-lg border bg-[var(--bg-main)] px-3.5 py-2 text-sm text-[var(--text-primary)] focus:outline-none ${
-                                  fieldErrors.otherLabel
-                                    ? 'border-[var(--danger-border)]'
-                                    : 'border-[var(--border-medium)] focus:border-[var(--text-primary)]'
-                                }`}
-                              />
-                              {fieldErrors.otherLabel && (
-                                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                                  {fieldErrors.otherLabel}
-                                </p>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="mt-2.5">
-                            <div className="mb-1 flex items-center justify-between">
-                              <label
-                                htmlFor={`profile-activity-desc-${opt.key}`}
-                                className="text-xs text-[var(--text-secondary)]"
-                              >
-                                Description (Optional)
-                              </label>
-                              <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                                {(entry.description ?? '').length}/200
-                              </span>
-                            </div>
-                            <input
-                              id={`profile-activity-desc-${opt.key}`}
-                              type="text"
-                              maxLength={200}
-                              value={entry.description ?? ''}
-                              onChange={(e) =>
-                                updateActivityField(opt.key, 'description', e.target.value)
-                              }
-                              placeholder={opt.placeholder}
-                              className="w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-                            />
-                            {fieldErrors[`activity_${opt.key}`] && (
-                              <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                                {fieldErrors[`activity_${opt.key}`]}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    },
-                  )}
                 </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <hr className="border-[var(--border-subtle)]" />
-
-        {/* SECTION 2 — CONTACT */}
-        <section aria-labelledby="contact-heading" className="grid grid-cols-1 gap-8 md:grid-cols-12">
-          <div className="md:col-span-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent)]">
-              02
-            </p>
-            <h2 id="contact-heading" className="mt-1 font-serif text-2xl text-[var(--text-primary)]">
-              Contact
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Account email is always private by default. Email and phone remain hidden unless
-              explicitly enabled in visibility settings below.
-            </p>
-          </div>
-
-          <div className="md:col-span-8 space-y-5">
-            {/* Account Email (Read-only, verified flow in Settings) */}
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/55 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                  <Lock className="h-3 w-3" />
-                  Account Email
-                </span>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  Private by default
-                </span>
               </div>
-              <p className="mt-1.5 text-sm font-medium text-[var(--text-primary)]">
-                {user?.email || '—'}
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Changing your account login email requires verification in{' '}
-                <Link to="/workspace/settings" className="underline text-[var(--text-primary)]">
-                  Account Settings
-                </Link>
-                .
-              </p>
             </div>
+          </section>
 
-            {/* Optional Public Contact Email */}
-            <div>
-              <label
-                htmlFor="profile-contact-email"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                Public Contact Email (Optional)
-              </label>
-              <input
-                id="profile-contact-email"
-                type="email"
-                value={contactEmail}
-                onChange={(e) => {
-                  setContactEmail(e.target.value);
-                  if (fieldErrors.contact_email) {
-                    setFieldErrors((p) => ({ ...p, contact_email: '' }));
-                  }
-                }}
-                placeholder="Separate contact email if shared publicly"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.contact_email && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.contact_email}
-                </p>
-              )}
-            </div>
-
-            {/* Optional Phone */}
-            <div>
-              <label
-                htmlFor="profile-phone"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                Phone Number (Optional)
-              </label>
-              <input
-                id="profile-phone"
-                type="tel"
-                maxLength={32}
-                value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  if (fieldErrors.phone) {
-                    setFieldErrors((p) => ({ ...p, phone: '' }));
-                  }
-                }}
-                placeholder="+91 98765 43210"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.phone && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.phone}
-                </p>
-              )}
-            </div>
-
-            {/* Personal Website */}
-            <div>
-              <label
-                htmlFor="profile-website"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                Personal Website
-              </label>
-              <input
-                id="profile-website"
-                type="url"
-                value={website}
-                onChange={(e) => {
-                  setWebsite(e.target.value);
-                  if (fieldErrors.website) {
-                    setFieldErrors((p) => ({ ...p, website: '' }));
-                  }
-                }}
-                placeholder="https://yourwebsite.dev"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.website && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.website}
-                </p>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <hr className="border-[var(--border-subtle)]" />
-
-        {/* SECTION 3 — SOCIAL PROFILES */}
-        <section aria-labelledby="social-heading" className="grid grid-cols-1 gap-8 md:grid-cols-12">
-          <div className="md:col-span-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent)]">
-              03
-            </p>
-            <h2 id="social-heading" className="mt-1 font-serif text-2xl text-[var(--text-primary)]">
-              Social Profiles
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Connect your LinkedIn, GitHub, portfolio, and any additional professional links.
-            </p>
-          </div>
-
-          <div className="md:col-span-8 space-y-5">
-            <div>
-              <label
-                htmlFor="profile-linkedin"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                LinkedIn
-              </label>
-              <input
-                id="profile-linkedin"
-                type="url"
-                value={linkedin}
-                onChange={(e) => setLinkedin(e.target.value)}
-                placeholder="https://linkedin.com/in/username"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.linkedin && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.linkedin}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label
-                htmlFor="profile-github"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                GitHub
-              </label>
-              <input
-                id="profile-github"
-                type="url"
-                value={github}
-                onChange={(e) => setGithub(e.target.value)}
-                placeholder="https://github.com/username"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.github && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.github}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label
-                htmlFor="profile-portfolio"
-                className="block font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
-              >
-                Portfolio Link
-              </label>
-              <input
-                id="profile-portfolio"
-                type="url"
-                value={portfolioUrl}
-                onChange={(e) => setPortfolioUrl(e.target.value)}
-                placeholder="https://portfolio.example.com"
-                className="mt-1.5 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-              />
-              {fieldErrors.portfolio && (
-                <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                  {fieldErrors.portfolio}
-                </p>
-              )}
-            </div>
-
-            {/* Additional Links */}
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                  Additional Links
-                </span>
+          {/* B. PERSONAL INFO + C. ACADEMIC INFO */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* B. Personal Information */}
+            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+                <div className="flex items-center gap-2">
+                  <User className="h-4 w-4 text-[var(--accent)]" />
+                  <h3 className="font-serif text-xl text-[var(--text-primary)]">
+                    Personal Information
+                  </h3>
+                </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    setAdditionalLinks((prev) => [...prev, { label: '', url: '' }])
-                  }
-                  className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-primary)] hover:underline cursor-pointer"
+                  onClick={() => setViewMode('edit')}
+                  className="text-xs font-medium text-[var(--accent)] hover:underline"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add link
+                  Edit
                 </button>
               </div>
 
-              {additionalLinks.length === 0 ? (
-                <p className="mt-2 text-xs text-[var(--text-secondary)]">
-                  No additional links added yet.
+              <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Email
+                  </dt>
+                  <dd className="mt-1 break-all font-medium text-[var(--text-primary)]">
+                    {displayEmail || 'Not set'}
+                  </dd>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Phone Number
+                  </dt>
+                  <dd className="mt-1 font-medium text-[var(--text-primary)]">
+                    {phone || 'Not set'}
+                  </dd>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3 sm:col-span-2">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Location
+                  </dt>
+                  <dd className="mt-1 font-medium text-[var(--text-primary)]">
+                    {location || 'Not set'}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                  About Me / Bio
                 </p>
-              ) : (
-                <div className="mt-2.5 space-y-3">
-                  {additionalLinks.map((item, idx) => (
-                    <div key={idx}>
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <input
-                          type="text"
-                          value={item.label}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setAdditionalLinks((prev) =>
-                              prev.map((row, i) => (i === idx ? { ...row, label: val } : row)),
-                            );
-                          }}
-                          placeholder="Label (e.g. Kaggle)"
-                          aria-label={`Additional link ${idx + 1} label`}
-                          className="sm:w-40 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-                        />
-                        <input
-                          type="url"
-                          value={item.url}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setAdditionalLinks((prev) =>
-                              prev.map((row, i) => (i === idx ? { ...row, url: val } : row)),
-                            );
-                          }}
-                          placeholder="https://..."
-                          aria-label={`Additional link ${idx + 1} URL`}
-                          className="flex-1 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAdditionalLinks((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label={`Remove link ${idx + 1}`}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--danger-text)] hover:border-[var(--danger-border)] cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      {fieldErrors[`link_${idx}`] && (
-                        <p role="alert" className="mt-1 text-xs text-[var(--danger-text)]">
-                          {fieldErrors[`link_${idx}`]}
+                {bio ? (
+                  <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[var(--text-primary)]">
+                    {bio}
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
+                    No bio added yet. Share a brief overview of your background and goals.
+                  </p>
+                )}
+              </div>
+
+              {(website || linkedin || github || customLinks.length > 0) && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {website && (
+                    <a
+                      href={website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
+                    >
+                      <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Website
+                    </a>
+                  )}
+                  {linkedin && (
+                    <a
+                      href={linkedin}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
+                    >
+                      LinkedIn
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  )}
+                  {github && (
+                    <a
+                      href={github}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
+                    >
+                      GitHub
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  )}
+                  {customLinks.map((cl, idx) => (
+                    <a
+                      key={`${cl.label}-${idx}`}
+                      href={cl.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
+                    >
+                      {cl.label}
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* C. Academic Information (No CGPA / SGPA) */}
+            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-[var(--accent)]" />
+                  <h3 className="font-serif text-xl text-[var(--text-primary)]">
+                    Academic Information
+                  </h3>
+                </div>
+                <div className="flex items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('edit')}
+                    className="font-medium text-[var(--accent)] hover:underline"
+                  >
+                    Edit
+                  </button>
+                  <Link
+                    to="/workspace/education"
+                    className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Education Records →
+                  </Link>
+                </div>
+              </div>
+
+              <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3 sm:col-span-2">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    College / University
+                  </dt>
+                  <dd className="mt-1 font-medium text-[var(--text-primary)]">
+                    {resolvedCollege || 'Not specified'}
+                  </dd>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3 sm:col-span-2">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Department / Programme
+                  </dt>
+                  <dd className="mt-1 font-medium text-[var(--text-primary)]">
+                    {resolvedDepartment || 'Not specified'}
+                  </dd>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Current Semester / Year
+                  </dt>
+                  <dd className="mt-1 font-medium text-[var(--text-primary)]">
+                    {academicYear || 'Not specified'}
+                  </dd>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Expected / Graduation Year
+                  </dt>
+                  <dd className="mt-1 font-medium text-[var(--text-primary)]">
+                    {resolvedGradYear || 'Not specified'}
+                  </dd>
+                </div>
+              </dl>
+
+              {educations.length > 0 && (
+                <div className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-4">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Recorded Qualifications ({educations.length})
+                  </p>
+                  {educations.slice(0, 2).map((edu) => (
+                    <div
+                      key={edu.id}
+                      className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-[var(--text-primary)]">
+                          {edu.degree}
+                          {edu.branch ? ` · ${edu.branch}` : ''}
                         </p>
-                      )}
+                        <p className="truncate text-[var(--text-secondary)]">{edu.institution}</p>
+                      </div>
+                      <span className="ml-3 shrink-0 font-mono text-[11px] text-[var(--text-secondary)]">
+                        {edu.start_year} – {edu.is_current ? 'Present' : edu.end_year ?? ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* D. SKILLS & INTERESTS */}
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+              <div className="flex items-center gap-2">
+                <Code2 className="h-4 w-4 text-[var(--accent)]" />
+                <h3 className="font-serif text-xl text-[var(--text-primary)]">
+                  Skills & Areas of Interest
+                </h3>
+              </div>
+              <div className="flex items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('edit')}
+                  className="font-medium text-[var(--accent)] hover:underline"
+                >
+                  Edit Interests
+                </button>
+                <Link
+                  to="/workspace/skills"
+                  className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  Manage Skills →
+                </Link>
+              </div>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-3">
+              {/* Technical Skills */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                  Technical Skills ({groupedSkills.technical.length})
+                </p>
+                {groupedSkills.technical.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {groupedSkills.technical.slice(0, 14).map((s) => (
+                      <span
+                        key={s.id}
+                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                      >
+                        {s.name}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-[var(--text-secondary)]">
+                    No technical skills recorded yet.{' '}
+                    <Link to="/workspace/skills" className="text-[var(--accent)] underline">
+                      Add skills
+                    </Link>
+                  </p>
+                )}
+              </div>
+
+              {/* Soft Skills */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                  Soft Skills ({groupedSkills.soft.length})
+                </p>
+                {groupedSkills.soft.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {groupedSkills.soft.slice(0, 12).map((s) => (
+                      <span
+                        key={s.id}
+                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                      >
+                        {s.name}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-[var(--text-secondary)]">
+                    No soft skills listed yet.{' '}
+                    <Link to="/workspace/skills" className="text-[var(--accent)] underline">
+                      Add soft skills
+                    </Link>
+                  </p>
+                )}
+              </div>
+
+              {/* Areas of Interest */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                  Areas of Interest ({interests.length})
+                </p>
+                {interests.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {interests.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-[var(--text-secondary)]">
+                    No interests selected yet. Click Edit Interests to choose focus areas.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* E. ACHIEVEMENTS & CERTIFICATIONS */}
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+              <div className="flex items-center gap-2">
+                <Award className="h-4 w-4 text-[var(--accent)]" />
+                <h3 className="font-serif text-xl text-[var(--text-primary)]">
+                  Achievements & Certifications
+                </h3>
+              </div>
+              <Link
+                to="/workspace/certificates"
+                className="text-xs font-medium text-[var(--accent)] hover:underline"
+              >
+                Open Credentials Vault →
+              </Link>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2">
+              <div className="space-y-2.5">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                  Certificates ({certificates.length})
+                </p>
+                {certificates.length > 0 ? (
+                  certificates.slice(0, 4).map((cert) => (
+                    <div
+                      key={cert.id}
+                      className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {cert.name}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+                          {cert.issuer}
+                          {cert.issue_date ? ` · ${formatShortDate(cert.issue_date)}` : ''}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-[var(--border-subtle)] px-2 py-0.5 font-mono text-[10px] capitalize text-[var(--text-secondary)]">
+                        {cert.verification_status}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[var(--border-medium)] bg-[var(--bg-main)] p-5 text-xs text-[var(--text-secondary)]">
+                    No certificates stored yet.{' '}
+                    <Link to="/workspace/certificates" className="text-[var(--accent)] underline">
+                      Add a certificate
+                    </Link>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                  Achievements ({achievements.length})
+                </p>
+                {achievements.length > 0 ? (
+                  achievements.slice(0, 4).map((ach) => (
+                    <div
+                      key={ach.id}
+                      className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {ach.title}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+                          {[ach.organization, formatShortDate(ach.date)]
+                            .filter(Boolean)
+                            .join(' · ') || ach.category.replace(/_/g, ' ')}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-[var(--border-subtle)] px-2 py-0.5 font-mono text-[10px] capitalize text-[var(--text-secondary)]">
+                        {ach.visibility}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[var(--border-medium)] bg-[var(--bg-main)] p-5 text-xs text-[var(--text-secondary)]">
+                    No achievements logged yet.{' '}
+                    <Link to="/workspace/certificates" className="text-[var(--accent)] underline">
+                      Record an achievement
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* F. ACTIVITY & PORTFOLIO */}
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+                <h3 className="font-serif text-xl text-[var(--text-primary)]">
+                  Activity & Portfolio Highlights
+                </h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <Link
+                  to="/workspace/projects"
+                  className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  Projects ({projects.length})
+                </Link>
+                <Link
+                  to="/workspace/experience"
+                  className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  Experience ({experiences.length})
+                </Link>
+                <Link
+                  to="/workspace/documents"
+                  className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  Documents ({documents.length})
+                </Link>
+              </div>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+              {/* Projects */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    <FolderGit2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    Projects
+                  </span>
+                  <Link
+                    to="/workspace/projects"
+                    className="text-xs font-medium text-[var(--accent)] hover:underline"
+                  >
+                    View all
+                  </Link>
+                </div>
+                {projects.length > 0 ? (
+                  <ul className="mt-3 space-y-2.5">
+                    {projects.slice(0, 3).map((proj) => (
+                      <li
+                        key={proj.id}
+                        className="border-b border-[var(--border-subtle)] pb-2 last:border-b-0 last:pb-0"
+                      >
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {proj.title}
+                        </p>
+                        <p className="mt-0.5 line-clamp-1 text-xs text-[var(--text-secondary)]">
+                          {proj.summary}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-xs text-[var(--text-secondary)]">
+                    No projects added yet. Showcase your engineering or academic work in Projects.
+                  </p>
+                )}
+              </div>
+
+              {/* Experience & Current Focus */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    <Briefcase className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    Experience & Focus
+                  </span>
+                  <Link
+                    to="/workspace/experience"
+                    className="text-xs font-medium text-[var(--accent)] hover:underline"
+                  >
+                    View all
+                  </Link>
+                </div>
+                {experiences.length > 0 || (profile?.current_activities?.length ?? 0) > 0 ? (
+                  <div className="mt-3 space-y-2.5">
+                    {experiences.slice(0, 2).map((exp) => (
+                      <div
+                        key={exp.id}
+                        className="border-b border-[var(--border-subtle)] pb-2 last:border-b-0 last:pb-0"
+                      >
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {exp.role}
+                        </p>
+                        <p className="truncate text-xs text-[var(--text-secondary)]">
+                          {exp.organization}
+                        </p>
+                      </div>
+                    ))}
+                    {(profile?.current_activities ?? []).slice(0, 2).map((act, idx) => (
+                      <div key={`${act.key}-${idx}`} className="text-xs text-[var(--text-secondary)]">
+                        <span className="font-medium capitalize text-[var(--text-primary)]">
+                          {act.label || act.key.replace(/_/g, ' ')}
+                        </span>
+                        {act.description ? ` — ${act.description}` : ''}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-[var(--text-secondary)]">
+                    No internships, roles, or current activities logged yet.
+                  </p>
+                )}
+              </div>
+
+              {/* Academic Documents */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    Document Vault
+                  </span>
+                  <Link
+                    to="/workspace/documents"
+                    className="text-xs font-medium text-[var(--accent)] hover:underline"
+                  >
+                    Open Vault
+                  </Link>
+                </div>
+                {documents.length > 0 ? (
+                  <ul className="mt-3 space-y-2.5">
+                    {documents.slice(0, 3).map((doc) => (
+                      <li
+                        key={doc.id}
+                        className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2 last:border-b-0 last:pb-0"
+                      >
+                        <span className="truncate text-xs font-medium text-[var(--text-primary)]">
+                          {doc.title}
+                        </span>
+                        <span className="shrink-0 rounded bg-[var(--bg-secondary)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
+                          {doc.category}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-xs text-[var(--text-secondary)]">
+                    No documents uploaded yet. Files in your Document Vault stay private by default.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      ) : (
+        /* EDIT PROFILE & PRIVACY VIEW */
+        <form onSubmit={handleSaveProfile} className="mt-7 space-y-8">
+          {/* Avatar & Public Handle */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+              <div className="flex items-center gap-4">
+                <div className="h-20 w-20 shrink-0 overflow-hidden rounded-full border border-[var(--border-medium)] bg-[var(--bg-secondary)]">
+                  {resolvedAvatarUrl ? (
+                    <img
+                      src={resolvedAvatarUrl}
+                      alt={fullName || 'Profile picture'}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <StrandCanvas variant="dashboard-card" className="h-full w-full" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Profile Photo
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    Square avatar synced across your workspace and shared cards.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <PillButton
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setEditorOpen(true)}
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      {resolvedAvatarUrl ? 'Change Photo' : 'Upload Photo'}
+                    </PillButton>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                Public Portfolio Handle
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <div className="flex min-w-0 flex-1 items-center rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3">
+                  <span className="text-xs text-[var(--text-secondary)]">/@</span>
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.toLowerCase().trim())}
+                    className="h-10 min-w-0 flex-1 bg-transparent pl-1 text-sm text-[var(--text-primary)] outline-none"
+                    placeholder="your_username"
+                  />
+                </div>
+                <PillButton
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={
+                    savingUsername ||
+                    username === savedUsername ||
+                    usernameStatus === 'taken' ||
+                    usernameStatus === 'invalid'
+                  }
+                  onClick={() => void handleSaveUsername()}
+                >
+                  {savingUsername ? 'Saving...' : 'Update Handle'}
+                </PillButton>
+              </div>
+              {usernameStatus === 'checking' && (
+                <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+                  Checking availability...
+                </p>
+              )}
+              {usernameStatus === 'available' && (
+                <p className="mt-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                  Handle @{username} is available.
+                </p>
+              )}
+              {usernameError && (
+                <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{usernameError}</p>
+              )}
+            </div>
+          </div>
+
+          {/* Personal & Contact Fields */}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+            <h3 className="font-serif text-xl text-[var(--text-primary)]">
+              Personal & Contact Information
+            </h3>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Changes saved here update your Profile, Sharing preview, and vCard QR code immediately.
+            </p>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Professional Headline
+                </label>
+                <input
+                  type="text"
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  placeholder="e.g., B.E. CSE Student · Distributed Systems"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Contact Email
+                </label>
+                <input
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Location
+                </label>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="e.g., Bengaluru, India"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Date of Birth
+                </label>
+                <input
+                  type="date"
+                  value={dateOfBirth}
+                  onChange={(e) => setDateOfBirth(e.target.value)}
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  About Me / Short Bio
+                </label>
+                <textarea
+                  rows={3}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Share your academic interests, areas of focus, and what you are building."
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] p-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Academic Fields (Saved to user_profiles) */}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+            <h3 className="font-serif text-xl text-[var(--text-primary)]">
+              Academic Information
+            </h3>
+            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  College / University
+                </label>
+                <input
+                  type="text"
+                  value={college}
+                  onChange={(e) => setCollege(e.target.value)}
+                  placeholder="e.g., RV College of Engineering"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Department / Branch
+                </label>
+                <input
+                  type="text"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="e.g., Computer Science & Engineering"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Academic Year / Current Semester
+                </label>
+                <input
+                  type="text"
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  placeholder="e.g., 3rd Year · Semester 6"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Expected / Graduation Year
+                </label>
+                <input
+                  type="number"
+                  min={1950}
+                  max={2100}
+                  value={graduationYear}
+                  onChange={(e) => setGraduationYear(e.target.value)}
+                  placeholder="e.g., 2027"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Links */}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+            <h3 className="font-serif text-xl text-[var(--text-primary)]">Portfolio Links</h3>
+            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Website
+                </label>
+                <input
+                  type="url"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  placeholder="https://yoursite.dev"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  LinkedIn URL
+                </label>
+                <input
+                  type="url"
+                  value={linkedin}
+                  onChange={(e) => setLinkedin(e.target.value)}
+                  placeholder="https://linkedin.com/in/..."
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  GitHub URL
+                </label>
+                <input
+                  type="url"
+                  value={github}
+                  onChange={(e) => setGithub(e.target.value)}
+                  placeholder="https://github.com/..."
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <div className="flex items-center justify-between">
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                  Additional Links
+                </p>
+                <PillButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCustomLinks((prev) => [...prev, { label: '', url: '' }])}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Link
+                </PillButton>
+              </div>
+              {customLinks.length > 0 && (
+                <div className="mt-2.5 space-y-2">
+                  {customLinks.map((item, idx) => (
+                    <div key={idx} className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={item.label}
+                        onChange={(e) =>
+                          setCustomLinks((prev) =>
+                            prev.map((l, i) => (i === idx ? { ...l, label: e.target.value } : l)),
+                          )
+                        }
+                        placeholder="Label (e.g., LeetCode)"
+                        className="h-9 w-40 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)]"
+                      />
+                      <input
+                        type="url"
+                        value={item.url}
+                        onChange={(e) =>
+                          setCustomLinks((prev) =>
+                            prev.map((l, i) => (i === idx ? { ...l, url: e.target.value } : l)),
+                          )
+                        }
+                        placeholder="https://..."
+                        className="h-9 min-w-[200px] flex-1 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomLinks((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="rounded-lg p-2 text-red-600 hover:bg-red-500/10"
+                        title="Remove link"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   ))}
                 </div>
               )}
             </div>
           </div>
-        </section>
 
-        <hr className="border-[var(--border-subtle)]" />
+          {/* Interests & Current Activities */}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6 space-y-6">
+            <div>
+              <h3 className="font-serif text-xl text-[var(--text-primary)]">Areas of Interest</h3>
+              <div className="mt-3">
+                <InterestsSelector
+                  selected={interests}
+                  onChange={setInterests}
+                  helperText="Search across disciplines, pick by category, or add your own custom tags."
+                />
+              </div>
+            </div>
 
-        {/* SECTION 4 — PUBLIC PROFILE & VISIBILITY */}
-        <section aria-labelledby="public-heading" className="grid grid-cols-1 gap-8 md:grid-cols-12">
-          <div className="md:col-span-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent)]">
-              04
-            </p>
-            <h2 id="public-heading" className="mt-1 font-serif text-2xl text-[var(--text-primary)]">
-              Public Profile
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Control whether your public portfolio is reachable and which contact fields or
-              sections appear. Private Vault documents are never exposed publicly.
-            </p>
+            <div className="border-t border-[var(--border-subtle)] pt-5">
+              <h3 className="font-serif text-xl text-[var(--text-primary)]">Current Activities</h3>
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {ACTIVITY_OPTIONS.map((opt) => {
+                  const checked = selectedActivities.includes(opt.key);
+                  return (
+                    <div
+                      key={opt.key}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3"
+                    >
+                      <label className="flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleActivity(opt.key)}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                      {checked && (
+                        <div className="mt-2 space-y-2">
+                          {opt.key === 'other' && (
+                            <input
+                              type="text"
+                              value={otherActivityLabel}
+                              onChange={(e) => setOtherActivityLabel(e.target.value)}
+                              placeholder="Activity label"
+                              className="h-8 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--text-primary)]"
+                            />
+                          )}
+                          <input
+                            type="text"
+                            value={activityDescriptions[opt.key] ?? ''}
+                            onChange={(e) =>
+                              setActivityDescriptions((prev) => ({
+                                ...prev,
+                                [opt.key]: e.target.value,
+                              }))
+                            }
+                            placeholder={opt.placeholder}
+                            className="h-8 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--text-primary)]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
-          <div className="md:col-span-8 space-y-6">
-            {/* Public URL Bar */}
-            <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/55 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-secondary)]">
-                  PUBLIC PROFILE URL
-                </p>
-                <p className="mt-1 truncate font-mono text-xs text-[var(--text-primary)]">
-                  {savedUsername ? `folio360.in/@${savedUsername}` : 'Set a username above to claim URL'}
-                </p>
+          {/* Visibility Controls (No CGPA) */}
+          {visibility && (
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
+                <div className="flex items-center gap-2.5">
+                  {visibility.public_enabled ? (
+                    <Globe className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-[var(--text-secondary)]" />
+                  )}
+                  <div>
+                    <h3 className="font-serif text-xl text-[var(--text-primary)]">
+                      Public Portfolio Visibility
+                    </h3>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Choose which sections and contact fields appear on your public page.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-primary)]">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={visibility.public_enabled}
+                      onChange={(e) =>
+                        setVisibility((prev) =>
+                          prev ? { ...prev, public_enabled: e.target.checked } : prev,
+                        )
+                      }
+                    />
+                    Enable Public Portfolio
+                  </label>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={visibility.discoverable}
+                      disabled={!visibility.public_enabled}
+                      onChange={(e) =>
+                        setVisibility((prev) =>
+                          prev ? { ...prev, discoverable: e.target.checked } : prev,
+                        )
+                      }
+                    />
+                    Show in Explore
+                  </label>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {savedUsername && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleCopyPublicUrl}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-medium)] px-3.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-main)] cursor-pointer"
-                    >
-                      {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copiedUrl ? 'Copied' : 'Copy URL'}
-                    </button>
-
-                    {visibility.public_enabled && (
-                      <Link
-                        to={publicRoutePath}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--btn-primary-bg)] px-3.5 text-xs font-medium text-[var(--btn-primary-text)] hover:bg-[var(--btn-primary-hover)]"
-                      >
-                        Preview
-                        <ExternalLink className="h-3 w-3" />
-                      </Link>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Visibility Switches */}
-            <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] px-5">
-              <VisibilityToggleRow
-                id="vis-public-enabled"
-                label="Enable public profile"
-                description="Allow visitors with your /@username URL to view your selected public portfolio."
-                checked={visibility.public_enabled}
-                onChange={(val) =>
-                  setVisibility((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          public_enabled: val,
-                          discoverable: val ? prev.discoverable : false,
-                        }
-                      : prev,
-                  )
-                }
-              />
-
-              <VisibilityToggleRow
-                id="vis-discoverable"
-                label="Discoverable in Explore"
-                description="Opt in to appear in Folio360's public Explore directory (requires public profile enabled)."
-                checked={visibility.discoverable}
-                disabled={!visibility.public_enabled}
-                onChange={(val) =>
-                  setVisibility((prev) => (prev ? { ...prev, discoverable: val } : prev))
-                }
-              />
-
-              <VisibilityToggleRow
-                id="vis-show-location"
-                label="Show location on public profile"
-                description="Display your city or region publicly."
-                checked={visibility.public_contact.show_location}
-                disabled={!visibility.public_enabled}
-                onChange={(val) =>
-                  setVisibility((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          public_contact: { ...prev.public_contact, show_location: val },
-                        }
-                      : prev,
-                  )
-                }
-              />
-
-              <VisibilityToggleRow
-                id="vis-show-email"
-                label="Show public contact email"
-                description="Off by default. Exposes only the optional contact email field above—never your private account login email unless entered there."
-                checked={visibility.public_contact.show_email}
-                disabled={!visibility.public_enabled}
-                onChange={(val) =>
-                  setVisibility((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          public_contact: { ...prev.public_contact, show_email: val },
-                        }
-                      : prev,
-                  )
-                }
-              />
-
-              <VisibilityToggleRow
-                id="vis-show-phone"
-                label="Show phone number on public profile"
-                description="Off by default. Keep hidden unless you intentionally want recruiters to see it."
-                checked={visibility.public_contact.show_phone}
-                disabled={!visibility.public_enabled}
-                onChange={(val) =>
-                  setVisibility((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          public_contact: { ...prev.public_contact, show_phone: val },
-                        }
-                      : prev,
-                  )
-                }
-              />
-            </div>
-
-            {/* Public Portfolio Sections */}
-            <div className="rounded-xl border border-[var(--border-subtle)] p-5">
-              <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                VISIBLE PORTFOLIO SECTIONS
-              </p>
-              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {(
-                  [
-                    ['education', 'Education'],
-                    ['projects', 'Projects'],
-                    ['skills', 'Skills'],
-                    ['certificates', 'Certificates'],
-                    ['experience', 'Experience'],
-                    ['achievements', 'Achievements'],
-                    ['academics_cgpa', 'Overall CGPA'],
-                  ] as const
-                ).map(([key, label]) => (
+              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+                {PUBLIC_SECTION_CONTROLS.map(([key, label]) => (
                   <label
                     key={key}
-                    className={`flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs ${
-                      visibility.public_enabled
-                        ? 'text-[var(--text-primary)] cursor-pointer'
-                        : 'text-[var(--text-secondary)] opacity-55 cursor-not-allowed'
+                    className={`flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-2 text-xs text-[var(--text-primary)] ${
+                      !visibility.public_enabled ? 'opacity-60' : ''
                     }`}
                   >
+                    <span>{label}</span>
                     <input
                       type="checkbox"
                       disabled={!visibility.public_enabled}
-                      checked={visibility.public_sections[key]}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
+                      checked={Boolean(visibility.public_sections[key])}
+                      onChange={(e) =>
                         setVisibility((prev) =>
                           prev
                             ? {
                                 ...prev,
                                 public_sections: {
                                   ...prev.public_sections,
-                                  [key]: checked,
+                                  [key]: e.target.checked,
                                 },
                               }
                             : prev,
-                        );
-                      }}
-                      className="h-3.5 w-3.5 accent-[var(--text-primary)]"
+                        )
+                      }
                     />
-                    <span>{label}</span>
                   </label>
                 ))}
               </div>
-            </div>
-          </div>
-        </section>
 
-        {/* Bottom Save Action */}
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--border-subtle)] pt-6">
-          <PillButton type="submit" variant="primary" size="lg" disabled={saving}>
-            {saving ? 'Saving profile…' : 'Save Profile'}
-          </PillButton>
-        </div>
-      </form>
+              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {(
+                  [
+                    ['show_email', 'Show Email Publicly'],
+                    ['show_phone', 'Show Phone Publicly'],
+                    ['show_location', 'Show Location Publicly'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className={`flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-2 text-xs text-[var(--text-primary)] ${
+                      !visibility.public_enabled ? 'opacity-60' : ''
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <input
+                      type="checkbox"
+                      disabled={!visibility.public_enabled}
+                      checked={visibility.public_contact[key]}
+                      onChange={(e) =>
+                        setVisibility((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                public_contact: {
+                                  ...prev.public_contact,
+                                  [key]: e.target.checked,
+                                },
+                              }
+                            : prev,
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                Document Vault files remain private unless explicitly shared via private share links.
+              </div>
+            </div>
+          )}
+
+          {/* Save Footer */}
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <PillButton
+              type="button"
+              variant="ghost"
+              onClick={() => setViewMode('dashboard')}
+              disabled={saving}
+            >
+              Cancel
+            </PillButton>
+            <PillButton type="submit" variant="primary" disabled={saving}>
+              {saving ? 'Saving Profile...' : 'Save Profile Changes'}
+            </PillButton>
+          </div>
+        </form>
+      )}
 
       <ProfilePictureEditorModal
         open={editorOpen}

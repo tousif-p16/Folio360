@@ -6,7 +6,9 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
+from app.api.routes.public import router as public_router
 from app.schemas.profile import PublicSettingsResponse
+from app.schemas.public import PublicProfileCard, PublicProfileExploreResponse, PublicProfileResponse
 from app.schemas.sharing import ShareItemInput, ShareLinkCreateRequest
 from app.services.profile_service import resolve_visibility_settings
 from app.services.sharing_service import (
@@ -80,3 +82,29 @@ def test_recent_view_limit_and_pruning_helper() -> None:
     empty_db = _FakeDb([])
     assert prune_recent_portfolio_views(empty_db, owner_user_id=uuid.uuid4()) == 0  # type: ignore[arg-type]
     assert len(empty_db.executed) == 1
+
+
+def test_public_explore_route_precedes_slug_route_and_includes_academic_fields() -> None:
+    paths = [getattr(route, "path", None) for route in public_router.routes]
+    explore_idx = paths.index("/public/profiles/explore")
+    slug_idx = paths.index("/public/profiles/{slug}")
+    assert explore_idx < slug_idx
+
+    card = PublicProfileCard(
+        slug="alex_mercer",
+        full_name="Alex Mercer",
+        headline="CSE Student",
+        top_skills=["Python"],
+    )
+    explore = PublicProfileExploreResponse(
+        items=[card],
+        page=1,
+        page_size=4,
+        total=1,
+        total_pages=1,
+        has_next=False,
+    )
+    assert explore.items[0].slug == "alex_mercer"
+    assert explore.items[0].top_skills == ["Python"]
+    for field in ("college", "department", "academic_year", "graduation_year"):
+        assert field in PublicProfileResponse.model_fields

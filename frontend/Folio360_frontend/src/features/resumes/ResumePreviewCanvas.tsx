@@ -832,7 +832,7 @@ export const ResumePreviewCanvas: React.FC<ResumePreviewCanvasProps> = ({
                       <InlineEditableText
                         value={entry.grade_or_score ?? ''}
                         editable={editable}
-                        placeholder="CGPA / Grade"
+                        placeholder="Grade / Honors"
                         fieldKey={`${secKey}:${entry.id}:grade`}
                         sectionKey={secKey}
                         entryId={entry.id}

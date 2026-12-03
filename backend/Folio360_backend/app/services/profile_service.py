@@ -385,6 +385,18 @@ def _apply_profile_fields(
     if "location" in fields:
         profile.location = payload.location
 
+    if "college" in fields:
+        profile.college = payload.college
+
+    if "department" in fields:
+        profile.department = payload.department
+
+    if "academic_year" in fields:
+        profile.academic_year = payload.academic_year
+
+    if "graduation_year" in fields:
+        profile.graduation_year = payload.graduation_year
+
     if "contact_email" in fields:
         profile.contact_email = payload.contact_email
 

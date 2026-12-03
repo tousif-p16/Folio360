@@ -519,7 +519,7 @@ export const ResumeEditor: React.FC<ResumeEditorProps> = ({
             <input
               type="text"
               value={item.grade_or_score ?? ''}
-              placeholder="CGPA / Grade (e.g. CGPA: 8.8)"
+              placeholder="Honors / coursework (optional)"
               onChange={(e) => updateEntry(key, item.id, { grade_or_score: e.target.value })}
               className="h-8 w-44 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-2.5 text-xs text-[var(--text-primary)]"
             />

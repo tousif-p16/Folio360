@@ -248,6 +248,7 @@ async function rawRequest<T>(path: string, options: RequestOptions = {}): Promis
       headers,
       body: bodyInit,
       credentials: 'include',
+      cache: 'no-store',
       signal: options.signal,
     });
   } catch (err) {

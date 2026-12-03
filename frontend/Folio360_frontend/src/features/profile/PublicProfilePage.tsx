@@ -4,13 +4,14 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  GraduationCap,
   Lock,
   Mail,
   MapPin,
   Phone,
   Star,
 } from 'lucide-react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { FolioLogo } from '@/design/components/FolioLogo';
 import { LoadingState } from '@/design/components/EditorialStates';
@@ -48,6 +49,8 @@ type ProfileTabKey =
 
 export const PublicProfilePage: React.FC = () => {
   const { handle, slug: explicitSlug } = useParams<{ handle?: string; slug?: string }>();
+  const [searchParams] = useSearchParams();
+  const srcParam = searchParams.get('src');
   const { user, isAuthenticated } = useAuth();
   const [activeTab, setActiveTab] = useState<ProfileTabKey>('overview');
 
@@ -63,9 +66,9 @@ export const PublicProfilePage: React.FC = () => {
       if (!resolvedSlug) {
         throw new ApiClientError(404, 'NOT_FOUND', 'Profile not found.');
       }
-      return publicService.getProfile(resolvedSlug);
+      return publicService.getProfile(resolvedSlug, srcParam);
     },
-    [resolvedSlug],
+    [resolvedSlug, srcParam],
   );
 
   // Non-`@` unknown top-level paths fall back cleanly to home
@@ -179,12 +182,36 @@ export const PublicProfilePage: React.FC = () => {
                     </p>
                   )}
 
+                  {(profile.college || profile.department || profile.academic_year || profile.graduation_year) && (
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--text-secondary)]">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                        <GraduationCap className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {[profile.college, profile.department].filter(Boolean).join(' · ')}
+                      </span>
+                      {profile.academic_year && (
+                        <span>{profile.academic_year}</span>
+                      )}
+                      {profile.graduation_year && (
+                        <span>Class of {profile.graduation_year}</span>
+                      )}
+                    </div>
+                  )}
+
                   <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--text-secondary)]">
                     {profile.location && (
                       <span className="inline-flex items-center gap-1.5">
                         <MapPin className="h-3.5 w-3.5 text-[var(--accent)]" />
                         {profile.location}
                       </span>
+                    )}
+                    {profile.contact_email && (
+                      <a
+                        href={`mailto:${profile.contact_email}`}
+                        className="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--text-primary)]"
+                      >
+                        <Mail className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {profile.contact_email}
+                      </a>
                     )}
                     {profile.phone && (
                       <span className="inline-flex items-center gap-1.5">
@@ -301,16 +328,6 @@ export const PublicProfilePage: React.FC = () => {
 
               {effectiveTab === 'education' && (
                 <div className="divide-y divide-[var(--border-subtle)]">
-                  {profile.sections.academics?.cgpa != null && (
-                    <div className="flex items-center justify-between py-4">
-                      <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-                        Overall Academic CGPA
-                      </span>
-                      <span className="rounded-full border border-[var(--border-accent)] bg-[var(--bg-secondary)] px-3.5 py-1 font-mono text-xs font-medium text-[var(--text-primary)]">
-                        {profile.sections.academics.cgpa.toFixed(2)} CGPA
-                      </span>
-                    </div>
-                  )}
                   {(profile.sections.education ?? []).length === 0 ? (
                     <p className="py-6 text-sm text-[var(--text-secondary)]">
                       No public education records shared yet.

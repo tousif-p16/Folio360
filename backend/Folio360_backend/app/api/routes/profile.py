@@ -50,6 +50,10 @@ def _to_private_profile(
         headline=profile.headline,
         bio=profile.bio,
         location=profile.location,
+        college=profile.college,
+        department=profile.department,
+        academic_year=profile.academic_year,
+        graduation_year=profile.graduation_year,
         contact_email=profile.contact_email,
         phone=profile.phone,
         website=profile.website,
@@ -145,11 +149,13 @@ def update_my_slug(
     summary="Get the authenticated user's private profile",
 )
 def get_my_profile(
+    response: Response,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_current_settings),
 ) -> PrivateProfileResponse:
     """Return the authenticated user's private profile or 404 PROFILE_NOT_FOUND."""
+    response.headers["Cache-Control"] = "no-store"
     profile = profile_service.get_profile_by_user_id(
         db,
         user_id=current_user.id,
@@ -292,10 +298,12 @@ def serve_profile_avatar(
     summary="Get the authenticated user's public profile visibility settings",
 )
 def get_my_visibility(
+    response: Response,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> PublicSettingsResponse:
     """Return persisted public profile visibility settings for the authenticated user."""
+    response.headers["Cache-Control"] = "no-store"
     settings_data = profile_service.get_profile_visibility(db, user_id=current_user.id)
     return PublicSettingsResponse(**settings_data)
 
@@ -336,10 +344,12 @@ def update_my_visibility(
     summary="Get the authenticated user's interface preferences",
 )
 def get_my_preferences(
+    response: Response,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> PreferencesResponse:
     """Return persisted interface preferences for the authenticated user."""
+    response.headers["Cache-Control"] = "no-store"
     theme = profile_service.get_profile_preferences(db, user_id=current_user.id)
     return PreferencesResponse(theme=theme)  # type: ignore[arg-type]
 

@@ -4,6 +4,7 @@ import { AuthProvider } from '@/app/AuthContext';
 import { ProtectedRoute } from '@/app/ProtectedRoute';
 import { LoadingState } from '@/design/components/EditorialStates';
 import { ThemeProvider } from '@/design/theme';
+import { ThemeSync } from '@/design/ThemeSync';
 
 const HomePage = lazy(() =>
   import('@/features/home/HomePage').then((m) => ({ default: m.HomePage })),
@@ -110,6 +111,11 @@ const SharingPage = lazy(() =>
     default: m.SharingPage,
   })),
 );
+const SharedBundlePage = lazy(() =>
+  import('@/features/sharing/SharedBundlePage').then((m) => ({
+    default: m.SharedBundlePage,
+  })),
+);
 const SkillsPage = lazy(() =>
   import('@/features/skills/SkillsPage').then((m) => ({
     default: m.SkillsPage,
@@ -131,6 +137,7 @@ export const App: React.FC = () => {
   return (
     <ThemeProvider>
       <AuthProvider>
+        <ThemeSync />
         <BrowserRouter>
           <Suspense fallback={<RouteFallback />}>
             <Routes>
@@ -181,6 +188,7 @@ export const App: React.FC = () => {
               <Route path="settings" element={<SettingsPage />} />
             </Route>
 
+            <Route path="/shared/:token" element={<SharedBundlePage />} />
             <Route path="/u/:slug" element={<PublicProfilePage />} />
             <Route path="/:handle" element={<PublicProfilePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

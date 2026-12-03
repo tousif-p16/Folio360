@@ -1,13 +1,18 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ThemePreference } from '@/types/api';
 
 type ResolvedTheme = 'light' | 'dark';
 
+export interface SetThemeOptions {
+  syncServer?: boolean;
+}
+
 interface ThemeContextValue {
   preference: ThemePreference;
   resolvedTheme: ResolvedTheme;
-  setTheme: (theme: ThemePreference) => void;
+  setTheme: (theme: ThemePreference, options?: SetThemeOptions) => void;
   toggleTheme: () => void;
+  registerServerSync: (handler: ((theme: ThemePreference) => void) | null) => void;
 }
 
 const STORAGE_KEY = 'f360_theme';
@@ -32,6 +37,7 @@ function readStoredPreference(): ThemePreference {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [preference, setPreference] = useState<ThemePreference>(() => readStoredPreference());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
+  const serverSyncRef = useRef<((theme: ThemePreference) => void) | null>(null);
 
   const resolvedTheme: ResolvedTheme = preference === 'system' ? systemTheme : preference;
 
@@ -49,7 +55,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.style.colorScheme = resolvedTheme;
   }, [resolvedTheme]);
 
-  const setTheme = useCallback((next: ThemePreference) => {
+  const registerServerSync = useCallback(
+    (handler: ((theme: ThemePreference) => void) | null) => {
+      serverSyncRef.current = handler;
+    },
+    [],
+  );
+
+  const setTheme = useCallback((next: ThemePreference, options?: SetThemeOptions) => {
     const root = document.documentElement;
     root.classList.add('f360-theme-switching');
     const resolved = next === 'system' ? getSystemTheme() : next;
@@ -60,6 +73,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Ignore storage write errors
+    }
+    if (options?.syncServer !== false && serverSyncRef.current) {
+      serverSyncRef.current(next);
     }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -73,7 +89,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [resolvedTheme, setTheme]);
 
   return (
-    <ThemeContext.Provider value={{ preference, resolvedTheme, setTheme, toggleTheme }}>
+    <ThemeContext.Provider
+      value={{ preference, resolvedTheme, setTheme, toggleTheme, registerServerSync }}
+    >
       {children}
     </ThemeContext.Provider>
   );

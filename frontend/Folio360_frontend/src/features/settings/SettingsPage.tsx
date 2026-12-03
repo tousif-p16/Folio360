@@ -158,8 +158,7 @@ export const SettingsPage: React.FC = () => {
   const [visibilitySuccess, setVisibilitySuccess] = useState<string | null>(null);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
 
-  // Theme preference state
-  const [selectedTheme, setSelectedTheme] = useState<ThemePreference>(preference);
+  // Theme preference state (synced with ThemeContext)
   const [savingTheme, setSavingTheme] = useState(false);
   const [themeSuccess, setThemeSuccess] = useState<string | null>(null);
   const [themeError, setThemeError] = useState<string | null>(null);
@@ -201,11 +200,10 @@ export const SettingsPage: React.FC = () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [acctRes, visRes, prefRes, sessionsRes, logRes, connRes, ghRes] =
+      const [acctRes, visRes, sessionsRes, logRes, connRes, ghRes] =
         await Promise.all([
           accountService.get(),
           profileService.getVisibility(),
-          profileService.getPreferences(),
           authService.listSessions(),
           accountService.listSecurityLog({ page: 1, page_size: 10 }),
           accountService.listConnections(),
@@ -213,8 +211,6 @@ export const SettingsPage: React.FC = () => {
         ]);
       setAccount(acctRes);
       setVisibility(visRes);
-      setSelectedTheme(prefRes.theme);
-      setTheme(prefRes.theme);
       setSessions(sessionsRes.items);
       setSecurityLog(logRes.items);
       setConnections(connRes.items);
@@ -228,7 +224,7 @@ export const SettingsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [setTheme]);
+  }, []);
 
   useEffect(() => {
     void loadSettings();
@@ -371,20 +367,17 @@ export const SettingsPage: React.FC = () => {
 
   const handleThemeChange = async (nextTheme: ThemePreference) => {
     if (savingTheme) return;
-    const prevTheme = selectedTheme;
-    setSelectedTheme(nextTheme);
-    setTheme(nextTheme);
+    const prevTheme = preference;
+    setTheme(nextTheme, { syncServer: false });
     setSavingTheme(true);
     setThemeSuccess(null);
     setThemeError(null);
     try {
       const saved = await profileService.updatePreferences({ theme: nextTheme });
-      setSelectedTheme(saved.theme);
-      setTheme(saved.theme);
+      setTheme(saved.theme, { syncServer: false });
       setThemeSuccess(`Theme preference saved (${saved.theme}).`);
     } catch (err) {
-      setSelectedTheme(prevTheme);
-      setTheme(prevTheme);
+      setTheme(prevTheme, { syncServer: false });
       setThemeError(
         err instanceof ApiClientError
           ? err.message
@@ -872,7 +865,6 @@ export const SettingsPage: React.FC = () => {
                   ['certificates', 'Certificates'],
                   ['experience', 'Experience'],
                   ['achievements', 'Achievements'],
-                  ['academics_cgpa', 'Overall CGPA'],
                 ] as const
               ).map(([key, label]) => (
                 <label
@@ -966,7 +958,7 @@ export const SettingsPage: React.FC = () => {
               ] as const
             ).map((opt) => {
               const Icon = opt.icon;
-              const active = selectedTheme === opt.value;
+              const active = preference === opt.value;
               return (
                 <button
                   key={opt.value}

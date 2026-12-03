@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import Engine
 
+from datetime import datetime, timezone
 from app.core.config import Settings
 from app.core.security import create_access_token, hash_password
 from app.db.session import build_sessionmaker
@@ -14,35 +15,41 @@ from app.models.user import User
 from app.services.resume_service import RESUME_TEMPLATES
 
 
-def _build_test_app(test_database_url: str) -> TestClient:
-    settings = Settings(
-        ENVIRONMENT="development",
+def _test_settings(test_database_url: str) -> Settings:
+    return Settings(
+        _env_file=None,
+        ENVIRONMENT="testing",
         DATABASE_URL=test_database_url,
         JWT_SECRET_KEY="resume-studio-test-secret-key-at-least-32-chars",
+        JWT_ISSUER="folio360",
+        JWT_AUDIENCE="folio360-api",
         RATE_LIMIT_ENABLED=False,
     )
-    return TestClient(create_app(settings))
 
 
-def _create_verified_user(db_engine: Engine, *, email: str) -> tuple[User, dict[str, str]]:
+def _build_test_app(test_database_url: str) -> TestClient:
+    return TestClient(create_app(_test_settings(test_database_url)))
+
+
+def _create_verified_user(
+    db_engine: Engine, *, email: str, settings: Settings
+) -> tuple[User, dict[str, str]]:
     session_local = build_sessionmaker(db_engine)
     with session_local() as db:
         user = User(
             email=email,
             password_hash=hash_password("ValidPass123!"),
-            is_verified=True,
+            is_email_verified=True,
+            email_verified_at=datetime.now(timezone.utc),
             is_active=True,
         )
         db.add(user)
         db.commit()
         db.refresh(user)
-        token = create_access_token(
+        token, _ = create_access_token(
             user_id=user.id,
             auth_version=user.auth_version,
-            settings=Settings(
-                ENVIRONMENT="development",
-                JWT_SECRET_KEY="resume-studio-test-secret-key-at-least-32-chars",
-            ),
+            settings=settings,
         )
         return user, {"Authorization": f"Bearer {token}"}
 
@@ -52,18 +59,23 @@ def test_resume_crud_duplicate_config_preview_and_ownership(
     db_engine: Engine,
     test_database_url: str,
 ) -> None:
+    app_settings = _test_settings(test_database_url)
     _, owner_headers = _create_verified_user(
-        db_engine, email=f"resume_owner_{uuid.uuid4().hex[:8]}@example.com"
+        db_engine,
+        email=f"resume_owner_{uuid.uuid4().hex[:8]}@example.com",
+        settings=app_settings,
     )
     _, other_headers = _create_verified_user(
-        db_engine, email=f"resume_other_{uuid.uuid4().hex[:8]}@example.com"
+        db_engine,
+        email=f"resume_other_{uuid.uuid4().hex[:8]}@example.com",
+        settings=app_settings,
     )
 
     with _build_test_app(test_database_url) as client:
         # 1. List templates
         tpl_resp = client.get("/api/v1/resumes/templates", headers=owner_headers)
         assert tpl_resp.status_code == 200
-        assert len(tpl_resp.json()["items"]) == 4
+        assert len(tpl_resp.json()["items"]) == 6
 
         # 2. Create resume
         create_resp = client.post(

@@ -246,6 +246,10 @@ export interface Profile {
   bio: string | null;
   avatar_url: string | null;
   location: string | null;
+  college?: string | null;
+  department?: string | null;
+  academic_year?: string | null;
+  graduation_year?: number | null;
   contact_email: string | null;
   phone: string | null;
   website: string | null;
@@ -1246,6 +1250,10 @@ export interface PublicProfile {
   bio: string | null;
   avatar_url: string | null;
   location?: string;
+  college?: string | null;
+  department?: string | null;
+  academic_year?: string | null;
+  graduation_year?: number | null;
   contact_email?: string;
   phone?: string;
   links: {

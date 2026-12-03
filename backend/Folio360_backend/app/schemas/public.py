@@ -137,6 +137,26 @@ class PublicProfileSections(BaseModel):
     achievements: list[PublicProfileAchievement] = Field(default_factory=list)
 
 
+class PublicProfileCard(BaseModel):
+    """Summary card returned in public profile explore directory."""
+
+    slug: str
+    full_name: str
+    headline: str | None = None
+    avatar_url: str | None = None
+    top_skills: list[str] = Field(default_factory=list)
+
+
+class PublicProfileExploreResponse(BaseModel):
+    """Paginated response payload for GET /api/v1/public/profiles/explore."""
+
+    items: list[PublicProfileCard]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
 class PublicProfileResponse(BaseModel):
     """Serialized public profile payload for GET /api/v1/public/profiles/{slug}."""
 
@@ -145,6 +165,10 @@ class PublicProfileResponse(BaseModel):
     headline: str | None = None
     bio: str | None = None
     avatar_url: str | None = None
+    college: str | None = None
+    department: str | None = None
+    academic_year: str | None = None
+    graduation_year: int | None = None
     location: str | None = None
     contact_email: str | None = None
     phone: str | None = None

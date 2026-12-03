@@ -29,6 +29,9 @@ FULL_NAME_MAX_LENGTH = 150
 BIO_MAX_LENGTH = 1000
 HEADLINE_MAX_LENGTH = 120
 LOCATION_MAX_LENGTH = 120
+COLLEGE_MAX_LENGTH = 200
+DEPARTMENT_MAX_LENGTH = 150
+ACADEMIC_YEAR_MAX_LENGTH = 60
 PHONE_MAX_LENGTH = 32
 URL_MAX_LENGTH = 512
 LINK_LABEL_MAX_LENGTH = 60
@@ -245,6 +248,10 @@ class ProfileUpdateRequest(BaseModel):
     headline: str | None = None
     bio: str | None = None
     location: str | None = None
+    college: str | None = None
+    department: str | None = None
+    academic_year: str | None = None
+    graduation_year: int | None = None
     contact_email: str | None = None
     phone: str | None = None
     website: str | None = None
@@ -318,6 +325,57 @@ class ProfileUpdateRequest(BaseModel):
             if len(cleaned) > LOCATION_MAX_LENGTH:
                 raise ValueError(f"Location must not exceed {LOCATION_MAX_LENGTH} characters")
         return cleaned
+
+    @field_validator("college", mode="before")
+    @classmethod
+    def validate_college(cls, value: Any) -> str | None:
+        cleaned = _strip_optional_text(value, field_label="College / University")
+        if cleaned is not None:
+            _reject_control_chars(cleaned, field_label="College / University")
+            if len(cleaned) > COLLEGE_MAX_LENGTH:
+                raise ValueError(
+                    f"College / University must not exceed {COLLEGE_MAX_LENGTH} characters"
+                )
+        return cleaned
+
+    @field_validator("department", mode="before")
+    @classmethod
+    def validate_department(cls, value: Any) -> str | None:
+        cleaned = _strip_optional_text(value, field_label="Department")
+        if cleaned is not None:
+            _reject_control_chars(cleaned, field_label="Department")
+            if len(cleaned) > DEPARTMENT_MAX_LENGTH:
+                raise ValueError(
+                    f"Department must not exceed {DEPARTMENT_MAX_LENGTH} characters"
+                )
+        return cleaned
+
+    @field_validator("academic_year", mode="before")
+    @classmethod
+    def validate_academic_year(cls, value: Any) -> str | None:
+        cleaned = _strip_optional_text(value, field_label="Academic year")
+        if cleaned is not None:
+            _reject_control_chars(cleaned, field_label="Academic year")
+            if len(cleaned) > ACADEMIC_YEAR_MAX_LENGTH:
+                raise ValueError(
+                    f"Academic year must not exceed {ACADEMIC_YEAR_MAX_LENGTH} characters"
+                )
+        return cleaned
+
+    @field_validator("graduation_year", mode="before")
+    @classmethod
+    def validate_graduation_year(cls, value: Any) -> int | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            raise ValueError("Graduation year must be a valid year")
+        try:
+            year = int(value)
+        except (TypeError, ValueError):
+            raise ValueError("Graduation year must be a valid integer year") from None
+        if year < 1950 or year > 2100:
+            raise ValueError("Graduation year must be between 1950 and 2100")
+        return year
 
     @field_validator("contact_email", mode="before")
     @classmethod
@@ -420,6 +478,10 @@ class PrivateProfileResponse(BaseModel):
     headline: str | None = None
     bio: str | None
     location: str | None = None
+    college: str | None = None
+    department: str | None = None
+    academic_year: str | None = None
+    graduation_year: int | None = None
     contact_email: str | None = None
     phone: str | None = None
     website: str | None = None

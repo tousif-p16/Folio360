@@ -7,14 +7,19 @@ import {
   Download,
   ExternalLink,
   Globe,
+  GraduationCap,
   Link2,
   Lock,
+  Mail,
+  MapPin,
+  Phone,
   Plus,
   QrCode,
   Share2,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import {
@@ -46,6 +51,9 @@ export const SharingPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiClientError | null>(null);
   const [savingVis, setSavingVis] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [qrMode, setQrMode] = useState<'portfolio' | 'vcard'>('portfolio');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedLinkId, setCopiedLinkId] = useState<UUID | null>(null);
   const [recentViewsExpanded, setRecentViewsExpanded] = useState(false);
@@ -96,9 +104,31 @@ export const SharingPage: React.FC = () => {
     return `${publicUrl}?src=qr`;
   }, [publicUrl]);
 
+  const vcardPayload = useMemo(() => {
+    if (!profile) return '';
+    const lines = ['BEGIN:VCARD', 'VERSION:3.0', `FN:${profile.full_name}`];
+    const orgParts = [profile.college, profile.department].filter(Boolean);
+    if (orgParts.length > 0) lines.push(`ORG:${orgParts.join('; ')}`);
+    if (profile.headline) lines.push(`TITLE:${profile.headline}`);
+    if (visibility?.public_contact.show_email && profile.contact_email) {
+      lines.push(`EMAIL:${profile.contact_email}`);
+    }
+    if (visibility?.public_contact.show_phone && profile.phone) {
+      lines.push(`TEL:${profile.phone}`);
+    }
+    if (visibility?.public_contact.show_location && profile.location) {
+      lines.push(`ADR:;;${profile.location}`);
+    }
+    if (publicUrl) lines.push(`URL:${publicUrl}`);
+    lines.push('END:VCARD');
+    return lines.join('\n');
+  }, [profile, publicUrl, visibility?.public_contact]);
+
+  const activeQrPayload = qrMode === 'vcard' ? vcardPayload || qrUrl : qrUrl;
+
   const qrMatrix = useMemo(
-    () => (qrUrl ? generateQrMatrix(qrUrl) : []),
-    [qrUrl],
+    () => (activeQrPayload ? generateQrMatrix(activeQrPayload) : []),
+    [activeQrPayload],
   );
 
   const updateVisibility = async (
@@ -111,6 +141,8 @@ export const SharingPage: React.FC = () => {
   ) => {
     if (!visibility) return;
     setSavingVis(true);
+    setActionError(null);
+    setActionSuccess(null);
     try {
       const updated = await profileService.updateVisibility({
         ...(patch.public_enabled !== undefined
@@ -137,6 +169,11 @@ export const SharingPage: React.FC = () => {
           : {}),
       });
       setVisibility(updated);
+      setActionSuccess('Visibility settings saved.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to save visibility preferences.',
+      );
     } finally {
       setSavingVis(false);
     }
@@ -144,9 +181,14 @@ export const SharingPage: React.FC = () => {
 
   const handleCopyPublicUrl = async () => {
     if (!publicUrl) return;
-    await navigator.clipboard.writeText(publicUrl);
-    setCopiedUrl(true);
-    window.setTimeout(() => setCopiedUrl(false), 2000);
+    setActionError(null);
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      setActionError('Unable to copy link to clipboard. Copy the URL manually from the bar.');
+    }
   };
 
   const handleNativeShare = async () => {
@@ -165,6 +207,8 @@ export const SharingPage: React.FC = () => {
     e.preventDefault();
     if (creatingLink || !linkLabel.trim()) return;
     setCreatingLink(true);
+    setActionError(null);
+    setActionSuccess(null);
     try {
       const expiresAt = new Date(Date.now() + linkDays * 86400_000).toISOString();
       const created = await sharingService.createLink({
@@ -177,18 +221,32 @@ export const SharingPage: React.FC = () => {
       setShowLinkModal(false);
       setLinkLabel('');
       setSelectedProjectIds([]);
+      setActionSuccess('Private share link created.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to create private share link.',
+      );
     } finally {
       setCreatingLink(false);
     }
   };
 
   const handleRevokeLink = async (linkId: UUID) => {
-    await sharingService.revokeLink(linkId);
-    setLinks((prev) =>
-      prev.map((l) =>
-        l.id === linkId ? { ...l, status: 'revoked', revoked_at: new Date().toISOString() } : l,
-      ),
-    );
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await sharingService.revokeLink(linkId);
+      setLinks((prev) =>
+        prev.map((l) =>
+          l.id === linkId ? { ...l, status: 'revoked', revoked_at: new Date().toISOString() } : l,
+        ),
+      );
+      setActionSuccess('Share link revoked.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to revoke share link.',
+      );
+    }
   };
 
   const maxTrendViews = useMemo(() => {
@@ -210,6 +268,31 @@ export const SharingPage: React.FC = () => {
           privacy-conscious portfolio views.
         </p>
       </div>
+
+      {actionError && (
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-600 dark:text-red-400">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="font-medium underline hover:no-underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-300">
+          <span>{actionSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setActionSuccess(null)}
+            className="font-medium underline hover:no-underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <LoadingState label="Loading Sharing & QR settings" />
@@ -300,7 +383,6 @@ export const SharingPage: React.FC = () => {
                     ['show_photo', 'Profile Photo'],
                     ['show_summary', 'Bio / Summary'],
                     ['education', 'Education'],
-                    ['academics_cgpa', 'CGPA / Grades'],
                     ['projects', 'Projects'],
                     ['skills', 'Skills'],
                     ['experience', 'Experience'],
@@ -317,7 +399,7 @@ export const SharingPage: React.FC = () => {
                     <input
                       type="checkbox"
                       disabled={savingVis}
-                      checked={visibility.public_sections[key] ?? (key !== 'academics_cgpa')}
+                      checked={Boolean(visibility.public_sections[key])}
                       onChange={(e) =>
                         void updateVisibility({
                           public_sections: { [key]: e.target.checked },
@@ -443,8 +525,97 @@ export const SharingPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Column: QR Code & Portfolio Analytics */}
+          {/* Right Column: Live Sharing Preview, QR Code & Portfolio Analytics */}
           <div className="space-y-6 lg:col-span-5">
+            {/* Live Sharing Preview Card */}
+            {profile && (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/30 p-5 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+                      Live Sharing Preview
+                    </p>
+                    <h2 className="mt-1 font-serif text-lg text-[var(--text-primary)]">
+                      Public Snapshot
+                    </h2>
+                  </div>
+                  <Link
+                    to="/workspace/profile"
+                    className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]"
+                  >
+                    Edit Profile
+                  </Link>
+                </div>
+
+                <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                  <div className="flex items-center gap-3">
+                    {visibility.public_sections.show_photo && profile.avatar_url ? (
+                      <img
+                        src={profile.avatar_url}
+                        alt={profile.full_name}
+                        className="h-12 w-12 shrink-0 rounded-full object-cover border border-[var(--border-subtle)]"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 font-serif text-base font-medium text-[var(--accent)]">
+                        {profile.full_name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-serif text-base text-[var(--text-primary)]">
+                        {profile.full_name}
+                      </p>
+                      {profile.headline && (
+                        <p className="truncate text-xs text-[var(--text-secondary)]">
+                          {profile.headline}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {(profile.college || profile.department || profile.academic_year) && (
+                    <div className="mt-3 flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+                      <GraduationCap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                      <span>
+                        {[profile.college, profile.department, profile.academic_year]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mt-3 space-y-1.5 border-t border-[var(--border-subtle)] pt-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                        <Mail className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {profile.contact_email || 'No email set'}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                        {visibility.public_contact.show_email ? 'Visible' : 'Hidden'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                        <Phone className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {profile.phone || 'No phone set'}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                        {visibility.public_contact.show_phone ? 'Visible' : 'Hidden'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                        <MapPin className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {profile.location || 'No location set'}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                        {visibility.public_contact.show_location ? 'Visible' : 'Hidden'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* QR Code Card */}
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/30 p-6 text-center">
               <div className="flex items-center justify-center gap-2">
@@ -452,8 +623,35 @@ export const SharingPage: React.FC = () => {
                 <h2 className="font-serif text-xl text-[var(--text-primary)]">Portfolio QR Code</h2>
               </div>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Scan to open your public portfolio directly.
+                {qrMode === 'vcard'
+                  ? 'Encodes your public contact card (vCard) from saved profile data.'
+                  : 'Scan to open your public portfolio directly.'}
               </p>
+
+              <div className="mt-3 inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setQrMode('portfolio')}
+                  className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                    qrMode === 'portfolio'
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Portfolio Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrMode('vcard')}
+                  className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                    qrMode === 'vcard'
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Contact Card
+                </button>
+              </div>
 
               {qrMatrix.length > 0 ? (
                 <div className="mx-auto mt-4 inline-block rounded-xl border border-[var(--border-subtle)] bg-white p-3 shadow-sm">

@@ -23,13 +23,13 @@ const PLATFORM_PILLARS: PlatformPillar[] = [
     index: '01',
     key: 'education',
     label: 'Education',
-    title: 'Academic Journey & VTU Records',
+    title: 'Academic Journey & Credentials',
     summary:
-      'Maintain qualifications across institutions alongside structured VTU 2022 CSE semester records, subject credits, and verified credit-weighted SGPA and CGPA tracking.',
+      'Maintain qualifications across institutions, track current semester and graduation timeline, and organize verified academic documents in one place.',
     highlights: [
-      'Scheme, branch, and semester curriculum loading',
-      'Credit-weighted SGPA and cumulative CGPA history',
-      'Private marksheet attachment from your Document Vault',
+      'Institution, department, and degree progression tracking',
+      'Organized academic timeline across coursework and milestones',
+      'Private marksheet and credential storage in your Document Vault',
     ],
   },
   {
@@ -324,7 +324,7 @@ export const HomePage: React.FC = () => {
               {
                 step: '01',
                 title: 'Centralize & verify',
-                body: 'Add education, VTU semester results, projects, skills, and documents into a private workspace where you review every OCR extraction.',
+                body: 'Add education, projects, skills, certificates, and documents into a private workspace where you review every extraction.',
               },
               {
                 step: '02',

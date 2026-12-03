@@ -668,6 +668,15 @@ def export_user_data(
                 if profile.date_of_birth
                 else None,
                 "bio": profile.bio,
+                "headline": profile.headline,
+                "location": profile.location,
+                "college": profile.college,
+                "department": profile.department,
+                "academic_year": profile.academic_year,
+                "graduation_year": profile.graduation_year,
+                "contact_email": profile.contact_email,
+                "phone": profile.phone,
+                "website": profile.website,
                 "avatar_url": profile.profile_picture_url,
                 "interests": list(profile.interests or []),
                 "current_activities": [

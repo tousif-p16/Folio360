@@ -55,6 +55,7 @@ export const ResumesPage: React.FC = () => {
   const [pendingCreateTab, setPendingCreateTab] = useState<'editor' | 'ai'>('editor');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiClientError | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Create modal state (Title & Target Role prompt before opening Studio)
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -191,30 +192,45 @@ export const ResumesPage: React.FC = () => {
       setResumes((prev) => [created, ...prev]);
       setActiveResume(created);
       setSearchParams({ resume: created.id });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to create resume.');
     } finally {
       setCreating(false);
     }
   };
 
   const handleOpenEditor = async (resumeId: UUID, tab: 'editor' | 'ai' = 'editor') => {
-    const full = await resumesService.get(resumeId);
-    setEditorInitialTab(tab);
-    setActiveResume(full);
-    setSearchParams({ resume: full.id });
+    setActionError(null);
+    try {
+      const full = await resumesService.get(resumeId);
+      setEditorInitialTab(tab);
+      setActiveResume(full);
+      setSearchParams({ resume: full.id });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to open resume.');
+    }
   };
 
   const handleDuplicate = async (resumeId: UUID) => {
-    const copy = await resumesService.duplicate(resumeId);
-    setResumes((prev) => [copy, ...prev]);
+    setActionError(null);
+    try {
+      const copy = await resumesService.duplicate(resumeId);
+      setResumes((prev) => [copy, ...prev]);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to duplicate resume.');
+    }
   };
 
   const handleConfirmDelete = async () => {
     if (!confirmDeleteItem || deleting) return;
     setDeleting(true);
+    setActionError(null);
     try {
       await resumesService.remove(confirmDeleteItem.id);
       setResumes((prev) => prev.filter((r) => r.id !== confirmDeleteItem.id));
       setConfirmDeleteItem(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to delete resume.');
     } finally {
       setDeleting(false);
     }
@@ -226,9 +242,14 @@ export const ResumesPage: React.FC = () => {
       setRenamingId(null);
       return;
     }
-    const updated = await resumesService.update(resumeId, { title: cleaned });
-    setResumes((prev) => prev.map((r) => (r.id === resumeId ? updated : r)));
-    setRenamingId(null);
+    setActionError(null);
+    try {
+      const updated = await resumesService.update(resumeId, { title: cleaned });
+      setResumes((prev) => prev.map((r) => (r.id === resumeId ? updated : r)));
+      setRenamingId(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to rename resume.');
+    }
   };
 
   if (activeResume) {
@@ -338,6 +359,19 @@ export const ResumesPage: React.FC = () => {
           </p>
         </button>
       </div>
+
+      {actionError && (
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-xs font-medium underline hover:no-underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <LoadingState label="Loading Resume Studio" />

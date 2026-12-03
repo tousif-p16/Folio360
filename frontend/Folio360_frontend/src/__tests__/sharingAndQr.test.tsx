@@ -19,4 +19,22 @@ describe('Sharing & QR generator', () => {
     expect(svg).toContain('width="200"');
     expect(svg).toContain('<rect');
   });
+
+  it('scales cleanly to larger QR versions for multi-line vCard payloads', () => {
+    const vcard = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'FN:Alex Mercer',
+      'ORG:Folio360 Institute of Technology; Computer Science & Engineering',
+      'TITLE:Undergraduate Researcher & Full-Stack Developer',
+      'EMAIL:alex.mercer@example.com',
+      'TEL:+91 98765 43210',
+      'ADR:;;Bengaluru, India',
+      'URL:https://folio360.in/@alex_mercer',
+      'END:VCARD',
+    ].join('\n');
+    const matrix = generateQrMatrix(vcard);
+    expect(matrix.length).toBeGreaterThanOrEqual(53);
+    expect(matrix.length).toBe(matrix[0].length);
+  });
 });

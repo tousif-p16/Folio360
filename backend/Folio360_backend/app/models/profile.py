@@ -68,6 +68,31 @@ class UserProfile(Base, TimestampMixin):
             name="location_valid",
         ),
         CheckConstraint(
+            "college IS NULL OR ("
+            "college = btrim(college) "
+            "AND char_length(college) BETWEEN 1 AND 200"
+            ")",
+            name="college_valid",
+        ),
+        CheckConstraint(
+            "department IS NULL OR ("
+            "department = btrim(department) "
+            "AND char_length(department) BETWEEN 1 AND 150"
+            ")",
+            name="department_valid",
+        ),
+        CheckConstraint(
+            "academic_year IS NULL OR ("
+            "academic_year = btrim(academic_year) "
+            "AND char_length(academic_year) BETWEEN 1 AND 60"
+            ")",
+            name="academic_year_valid",
+        ),
+        CheckConstraint(
+            "graduation_year IS NULL OR graduation_year BETWEEN 1950 AND 2100",
+            name="graduation_year_range",
+        ),
+        CheckConstraint(
             "jsonb_typeof(links) = 'object'",
             name="links_object",
         ),
@@ -136,6 +161,22 @@ class UserProfile(Base, TimestampMixin):
     )
     location: Mapped[Optional[str]] = mapped_column(
         String(120),
+        nullable=True,
+    )
+    college: Mapped[Optional[str]] = mapped_column(
+        String(200),
+        nullable=True,
+    )
+    department: Mapped[Optional[str]] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+    academic_year: Mapped[Optional[str]] = mapped_column(
+        String(60),
+        nullable=True,
+    )
+    graduation_year: Mapped[Optional[int]] = mapped_column(
+        SmallInteger(),
         nullable=True,
     )
     contact_email: Mapped[Optional[str]] = mapped_column(
