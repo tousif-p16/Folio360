@@ -526,7 +526,6 @@ class PublicSettingsResponse(BaseModel):
     """Response payload for GET/PATCH /api/v1/profile/me/visibility."""
 
     public_enabled: bool = True
-    discoverable: bool = False
     public_sections: PublicSectionsSettings
     public_contact: PublicContactSettings
 
@@ -564,7 +563,6 @@ class PublicSettingsUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     public_enabled: bool | None = None
-    discoverable: bool | None = None
     public_sections: PublicSectionsUpdate | None = None
     public_contact: PublicContactUpdate | None = None
 

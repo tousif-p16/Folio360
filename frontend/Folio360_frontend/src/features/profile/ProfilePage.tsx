@@ -436,7 +436,6 @@ export const ProfilePage: React.FC = () => {
         }),
         profileService.updateVisibility({
           public_enabled: visibility.public_enabled,
-          discoverable: visibility.discoverable,
           public_sections: visibility.public_sections,
           public_contact: visibility.public_contact,
         }),
@@ -1761,19 +1760,6 @@ export const ProfilePage: React.FC = () => {
                       }
                     />
                     Enable Public Portfolio
-                  </label>
-                  <label className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={visibility.discoverable}
-                      disabled={!visibility.public_enabled}
-                      onChange={(e) =>
-                        setVisibility((prev) =>
-                          prev ? { ...prev, discoverable: e.target.checked } : prev,
-                        )
-                      }
-                    />
-                    Show in Explore
                   </label>
                 </div>
               </div>

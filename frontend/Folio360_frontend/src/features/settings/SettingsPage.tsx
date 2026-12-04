@@ -779,21 +779,9 @@ export const SettingsPage: React.FC = () => {
                     ? {
                         ...prev,
                         public_enabled: val,
-                        discoverable: val ? prev.discoverable : false,
                       }
                     : prev,
                 )
-              }
-            />
-
-            <SettingsSwitchRow
-              id="settings-discoverable"
-              label="Discoverable in Explore"
-              description="Opt in to appear in public discovery directories when your public profile is enabled."
-              checked={visibility.discoverable}
-              disabled={!visibility.public_enabled}
-              onChange={(val) =>
-                setVisibility((prev) => (prev ? { ...prev, discoverable: val } : prev))
               }
             />
 

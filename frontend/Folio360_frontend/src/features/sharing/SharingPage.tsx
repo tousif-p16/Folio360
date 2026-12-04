@@ -134,7 +134,6 @@ export const SharingPage: React.FC = () => {
   const updateVisibility = async (
     patch: Partial<{
       public_enabled: boolean;
-      discoverable: boolean;
       public_sections: Partial<PublicSettings['public_sections']>;
       public_contact: Partial<PublicSettings['public_contact']>;
     }>,
@@ -147,9 +146,6 @@ export const SharingPage: React.FC = () => {
       const updated = await profileService.updateVisibility({
         ...(patch.public_enabled !== undefined
           ? { public_enabled: patch.public_enabled }
-          : {}),
-        ...(patch.discoverable !== undefined
-          ? { discoverable: patch.discoverable }
           : {}),
         ...(patch.public_sections
           ? {

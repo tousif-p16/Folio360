@@ -281,7 +281,6 @@ export interface InitialProfilePayload {
 
 export interface PublicSettings {
   public_enabled: boolean;
-  discoverable: boolean;
   public_sections: {
     education: boolean;
     projects: boolean;
