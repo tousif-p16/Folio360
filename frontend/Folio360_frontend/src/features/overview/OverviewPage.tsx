@@ -7,8 +7,9 @@ import {
   FileText,
   FolderGit2,
   FolderOpen,
+  FolderPlus,
   GraduationCap,
-  Settings,
+  Share2,
   Sparkles,
   Upload,
   User,
@@ -134,14 +135,9 @@ export const OverviewPage: React.FC = () => {
       onClick: () => setUploadModalOpen(true),
       icon: Upload,
     },
-    { label: 'Education', to: '/workspace/education', icon: GraduationCap },
-    { label: 'Document Vault', to: '/workspace/documents', icon: FolderOpen },
-    { label: 'Projects', to: '/workspace/projects', icon: FolderGit2 },
-    { label: 'Skills', to: '/workspace/skills', icon: Sparkles },
-    { label: 'Certificates & Achievements', to: '/workspace/certificates', icon: Award },
-    { label: 'Experience', to: '/workspace/experience', icon: Briefcase },
-    { label: 'Generate Resume', to: '/workspace/resumes', icon: FileText },
-    { label: 'Profile Settings', to: '/workspace/profile', icon: Settings },
+    { label: 'Create Resume', to: '/workspace/resumes', icon: FileText },
+    { label: 'Add Project', to: '/workspace/projects?action=new', icon: FolderPlus },
+    { label: 'Share Profile', to: '/workspace/sharing', icon: Share2 },
   ];
 
   return (
@@ -297,7 +293,7 @@ export const OverviewPage: React.FC = () => {
                 {quickActions.map((action) => {
                   const Icon = action.icon;
                   const rowClass =
-                    'group flex w-full items-center justify-between py-2.5 text-left text-sm text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] cursor-pointer';
+                    'group flex w-full items-center justify-between rounded-sm py-3 text-left text-sm text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-main)] cursor-pointer';
                   if (action.to) {
                     return (
                       <Link key={action.label} to={action.to} className={rowClass}>
