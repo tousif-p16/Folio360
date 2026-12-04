@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, CheckCircle2, LayoutGrid, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, CircleDashed, LayoutGrid, ShieldCheck } from 'lucide-react';
 import type { ResumeTemplate, UUID } from '@/types/api';
 import type { ResumeQualityReport } from './resumeQuality';
 import type { ResumeTemplateKey } from './resumeTemplates';
@@ -191,12 +191,32 @@ export const TemplateSelectorPanel: React.FC<TemplateSelectorPanelProps> = ({
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            <ShieldCheck
+              className={`h-4 w-4 ${
+                qualityReport.tier === 'Excellent'
+                  ? 'text-emerald-600'
+                  : qualityReport.tier === 'Good'
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : qualityReport.tier === 'Needs Polish'
+                      ? 'text-amber-500'
+                      : 'text-[var(--text-secondary)]'
+              }`}
+            />
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               Resume Health
             </span>
           </div>
-          <span className="rounded-full border border-emerald-600/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-600">
+          <span
+            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+              qualityReport.tier === 'Excellent'
+                ? 'border-emerald-600/30 bg-emerald-500/10 text-emerald-600'
+                : qualityReport.tier === 'Good'
+                  ? 'border-blue-600/30 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                  : qualityReport.tier === 'Needs Polish'
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                    : 'border-[var(--border-medium)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+            }`}
+          >
             {qualityReport.tier}
           </span>
         </div>
@@ -210,19 +230,35 @@ export const TemplateSelectorPanel: React.FC<TemplateSelectorPanelProps> = ({
 
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--progress-track)]">
           <div
-            className="h-full rounded-full bg-emerald-600 transition-all"
+            className={`h-full rounded-full transition-all ${
+              qualityReport.tier === 'Excellent'
+                ? 'bg-emerald-600'
+                : qualityReport.tier === 'Good'
+                  ? 'bg-blue-600'
+                  : qualityReport.tier === 'Needs Polish'
+                    ? 'bg-amber-500'
+                    : 'bg-[var(--text-secondary)]/50'
+            }`}
             style={{ width: `${qualityReport.score}%` }}
           />
         </div>
 
+        {qualityReport.insufficientContentReason && (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            {qualityReport.insufficientContentReason}
+          </p>
+        )}
+
         <ul className="mt-3 space-y-1.5">
-          {qualityReport.checks.slice(0, 3).map((chk) => (
+          {qualityReport.checks.slice(0, 4).map((chk) => (
             <li key={chk.id} className="flex items-start gap-1.5 text-[11px] text-[var(--text-secondary)]">
-              <CheckCircle2
-                className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                  chk.status === 'pass' ? 'text-emerald-600' : 'text-amber-500'
-                }`}
-              />
+              {chk.status === 'pass' ? (
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              ) : chk.status === 'not_evaluated' ? (
+                <CircleDashed className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
+              ) : (
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+              )}
               <span>{chk.title}</span>
             </li>
           ))}
