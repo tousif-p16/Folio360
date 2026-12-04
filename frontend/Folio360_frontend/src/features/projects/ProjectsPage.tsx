@@ -90,6 +90,15 @@ export const ProjectsPage: React.FC = () => {
   }, [loadPortfolio]);
 
   useEffect(() => {
+    if (searchParams.get('action') !== 'new') return;
+    setEditingProject(null);
+    setFormOpen(true);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('action');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
     const ghStatus = searchParams.get('github');
     if (!ghStatus) return;
     if (ghStatus === 'connected') {
