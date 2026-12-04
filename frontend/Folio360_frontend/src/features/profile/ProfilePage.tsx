@@ -116,7 +116,7 @@ export const ProfilePage: React.FC = () => {
   const [visibility, setVisibility] = useState<PublicSettings | null>(null);
   const [completeness, setCompleteness] = useState<Completeness | null>(null);
 
-  // Portfolio / Student Dashboard data
+  // Portfolio / Profile Overview data
   const [educations, setEducations] = useState<Education[]>([]);
   const [skills, setSkills] = useState<SkillRecord[]>([]);
   const [certificates, setCertificates] = useState<Certificate[]>([]);
@@ -236,7 +236,7 @@ export const ProfilePage: React.FC = () => {
       setError(
         err instanceof ApiClientError
           ? err
-          : new ApiClientError(500, 'PROFILE_LOAD_ERROR', 'Unable to load your student profile.'),
+          : new ApiClientError(500, 'PROFILE_LOAD_ERROR', 'Unable to load your profile.'),
       );
     } finally {
       setLoading(false);
@@ -527,7 +527,7 @@ export const ProfilePage: React.FC = () => {
   if (loading) {
     return (
       <div className="mx-auto max-w-[1160px] px-6 py-10 md:px-10">
-        <LoadingState label="Loading student profile" />
+        <LoadingState label="Loading profile" />
       </div>
     );
   }
@@ -564,10 +564,10 @@ export const ProfilePage: React.FC = () => {
       <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--text-secondary)]">
-            STUDENT PROFILE
+            PROFILE
           </p>
           <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] md:text-4xl">
-            Academic Identity & Dashboard
+            Your Personal &amp; Professional Profile
           </h1>
         </div>
 
@@ -663,7 +663,7 @@ export const ProfilePage: React.FC = () => {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="font-serif text-2xl text-[var(--text-primary)] md:text-3xl">
-                      {fullName || user?.full_name || 'Student Name'}
+                      {fullName || user?.full_name || 'Your Name'}
                     </h2>
                     {savedUsername && (
                       <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
@@ -673,7 +673,7 @@ export const ProfilePage: React.FC = () => {
                   </div>
 
                   <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                    {headline || 'Add a professional headline to highlight your academic focus.'}
+                    {headline || 'Add a headline to highlight your background, role, or areas of focus.'}
                   </p>
 
                   {(resolvedCollege || resolvedDepartment) && (
@@ -1231,7 +1231,7 @@ export const ProfilePage: React.FC = () => {
                   </ul>
                 ) : (
                   <p className="mt-3 text-xs text-[var(--text-secondary)]">
-                    No projects added yet. Showcase your engineering or academic work in Projects.
+                    No projects added yet. Showcase your personal, academic, or professional work in Projects.
                   </p>
                 )}
               </div>
@@ -1437,7 +1437,7 @@ export const ProfilePage: React.FC = () => {
                   type="text"
                   value={headline}
                   onChange={(e) => setHeadline(e.target.value)}
-                  placeholder="e.g., B.E. CSE Student · Distributed Systems"
+                  placeholder="e.g., Software Engineer · Educator · CS Graduate"
                   className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
                 />
               </div>
@@ -1501,7 +1501,7 @@ export const ProfilePage: React.FC = () => {
                   rows={3}
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  placeholder="Share your academic interests, areas of focus, and what you are building."
+                  placeholder="Share your background, areas of focus, and what you are building."
                   className="mt-1.5 w-full rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] p-3 text-sm text-[var(--text-primary)]"
                 />
               </div>
