@@ -697,7 +697,6 @@ function getOrCreateVisibility(userId: string): PublicSettings {
   if (existing) return existing;
   const fresh: PublicSettings = {
     public_enabled: false,
-    discoverable: false,
     public_sections: {
       education: true,
       projects: true,
@@ -2473,7 +2472,7 @@ async function handleMockRequest(
     for (const acct of mockAccounts.values()) {
       if (!acct.user.slug) continue;
       const vis = getOrCreateVisibility(acct.user.id);
-      if (!vis.public_enabled || !vis.discoverable) continue;
+      if (!vis.public_enabled) continue;
       const prof = getOrCreateProfile(acct.user);
       discoverableCards.push({
         slug: prof.slug,

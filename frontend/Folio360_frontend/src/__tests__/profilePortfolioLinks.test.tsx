@@ -50,7 +50,6 @@ function makeProfile(overrides: Partial<Profile> = {}): Profile {
 
 const DEFAULT_VISIBILITY: PublicSettings = {
   public_enabled: true,
-  discoverable: false,
   public_sections: {
     education: true,
     projects: true,

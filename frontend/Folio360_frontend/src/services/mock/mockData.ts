@@ -69,7 +69,6 @@ export const MOCK_PREFERENCES: Preferences = {
 
 export const MOCK_VISIBILITY: PublicSettings = {
   public_enabled: true,
-  discoverable: true,
   public_sections: {
     education: true,
     projects: true,

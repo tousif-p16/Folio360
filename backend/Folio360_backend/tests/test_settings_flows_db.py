@@ -167,11 +167,12 @@ def test_visibility_persistence_and_public_profile_enforcement(
 
     headers = _auth_headers(user, settings)
     with TestClient(app) as client:
-        # Defaults
+        # Defaults (discoverable setting removed)
         res_get = client.get("/api/v1/profile/me/visibility", headers=headers)
         assert res_get.status_code == 200
         assert res_get.json()["public_enabled"] is True
         assert res_get.json()["public_sections"]["projects"] is True
+        assert "discoverable" not in res_get.json()
 
         # Public profile initially shows only public project
         pub_initial = client.get("/api/v1/public/profiles/vis_owner")
@@ -183,25 +184,25 @@ def test_visibility_persistence_and_public_profile_enforcement(
         res_hide_projects = client.patch(
             "/api/v1/profile/me/visibility",
             headers=headers,
-            json={"public_sections": {"projects": False}, "discoverable": True},
+            json={"public_sections": {"projects": False}},
         )
         assert res_hide_projects.status_code == 200
         assert res_hide_projects.json()["public_sections"]["projects"] is False
-        assert res_hide_projects.json()["discoverable"] is True
+        assert "discoverable" not in res_hide_projects.json()
 
         pub_no_projects = client.get("/api/v1/public/profiles/vis_owner")
         assert pub_no_projects.status_code == 200
         assert pub_no_projects.json()["sections"]["projects"] == []
 
-        # Disable public_enabled -> forces discoverable=False & public profile returns 404
+        # Disable public_enabled -> public profile returns 404
         res_disable = client.patch(
             "/api/v1/profile/me/visibility",
             headers=headers,
-            json={"public_enabled": False, "discoverable": True},
+            json={"public_enabled": False},
         )
         assert res_disable.status_code == 200
         assert res_disable.json()["public_enabled"] is False
-        assert res_disable.json()["discoverable"] is False
+        assert "discoverable" not in res_disable.json()
 
         # Reload still persisted
         res_reload = client.get("/api/v1/profile/me/visibility", headers=headers)

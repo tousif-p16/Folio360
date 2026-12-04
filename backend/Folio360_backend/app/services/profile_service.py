@@ -679,7 +679,6 @@ def get_profile_avatar_content(
 
 DEFAULT_VISIBILITY_SETTINGS: dict[str, Any] = {
     "public_enabled": True,
-    "discoverable": False,
     "public_sections": {
         "education": True,
         "projects": True,
@@ -711,11 +710,6 @@ def resolve_visibility_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     public_enabled = bool(
         data.get("public_enabled", DEFAULT_VISIBILITY_SETTINGS["public_enabled"])
     )
-    discoverable = (
-        bool(data.get("discoverable", DEFAULT_VISIBILITY_SETTINGS["discoverable"]))
-        if public_enabled
-        else False
-    )
 
     public_sections = {
         key: bool(sections_dict.get(key, default_val))
@@ -727,7 +721,6 @@ def resolve_visibility_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     }
     return {
         "public_enabled": public_enabled,
-        "discoverable": discoverable,
         "public_sections": public_sections,
         "public_contact": public_contact,
     }
@@ -754,10 +747,6 @@ def update_profile_visibility(
 
         if payload.public_enabled is not None:
             merged["public_enabled"] = payload.public_enabled
-        if payload.discoverable is not None:
-            merged["discoverable"] = payload.discoverable
-        if not merged["public_enabled"]:
-            merged["discoverable"] = False
 
         if payload.public_sections is not None:
             for key, value in payload.public_sections.model_dump(

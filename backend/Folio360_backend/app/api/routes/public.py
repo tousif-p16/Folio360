@@ -84,7 +84,8 @@ def explore_public_profiles(
     discoverable_profiles = []
     for prof in profiles:
         vis = profile_service.resolve_visibility_settings(prof.visibility_settings)
-        if not vis["public_enabled"] or not vis["discoverable"]:
+        raw_discoverable = bool((prof.visibility_settings or {}).get("discoverable", False))
+        if not vis["public_enabled"] or not raw_discoverable:
             continue
         if q_lower:
             haystack = " ".join(
