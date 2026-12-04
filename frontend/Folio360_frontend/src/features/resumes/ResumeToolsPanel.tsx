@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  CircleDashed,
   Copy,
   Loader2,
   RotateCcw,
@@ -231,17 +232,31 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
 
   if (mode === 'quality') {
     const report = evaluateResumeQuality(resume, jobDescription);
+    const tierBadgeClass =
+      report.tier === 'Excellent'
+        ? 'text-emerald-600'
+        : report.tier === 'Good'
+          ? 'text-blue-600 dark:text-blue-400'
+          : report.tier === 'Needs Polish'
+            ? 'text-amber-600 dark:text-amber-400'
+            : 'text-[var(--text-secondary)]';
+
     return (
       <div className="space-y-4">
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               Internal Quality Indicator
             </span>
-            <span className="font-mono text-sm font-semibold text-emerald-600">
+            <span className={`font-mono text-sm font-semibold ${tierBadgeClass}`}>
               {report.score}/100 ({report.tier})
             </span>
           </div>
+          {report.insufficientContentReason && (
+            <p className="mt-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/60 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-primary)]">
+              {report.insufficientContentReason}
+            </p>
+          )}
           <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
             {report.disclaimer}
           </p>
@@ -256,11 +271,26 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
               <div className="flex items-start gap-2">
                 {chk.status === 'pass' ? (
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                ) : chk.status === 'not_evaluated' ? (
+                  <CircleDashed className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
                 ) : (
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
                 )}
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">{chk.title}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      {chk.title}
+                    </span>
+                    {chk.status === 'not_evaluated' ? (
+                      <span className="shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                        Not evaluated
+                      </span>
+                    ) : typeof chk.points === 'number' && typeof chk.maxPoints === 'number' ? (
+                      <span className="shrink-0 font-mono text-[10px] text-[var(--text-secondary)]">
+                        {chk.points}/{chk.maxPoints}
+                      </span>
+                    ) : null}
+                  </div>
                   <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{chk.detail}</p>
                 </div>
               </div>
