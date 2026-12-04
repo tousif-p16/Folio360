@@ -112,16 +112,23 @@ def resolve_public_avatar_url(
 def resolve_profile_links(raw: dict[str, Any] | None) -> dict[str, Any]:
     """Normalize persisted JSONB links into {linkedin, github, other}."""
     data = raw if isinstance(raw, dict) else {}
-    linkedin = data.get("linkedin") if isinstance(data.get("linkedin"), str) else None
-    github = data.get("github") if isinstance(data.get("github"), str) else None
+    raw_linkedin = data.get("linkedin")
+    raw_github = data.get("github")
+    linkedin = raw_linkedin.strip() if isinstance(raw_linkedin, str) else ""
+    github = raw_github.strip() if isinstance(raw_github, str) else ""
     raw_other = data.get("other") if isinstance(data.get("other"), list) else []
-    other = [
-        {"label": item["label"], "url": item["url"]}
-        for item in raw_other
-        if isinstance(item, dict)
-        and isinstance(item.get("label"), str)
-        and isinstance(item.get("url"), str)
-    ]
+    other: list[dict[str, str]] = []
+    for item in raw_other:
+        if not isinstance(item, dict):
+            continue
+        raw_label = item.get("label")
+        raw_url = item.get("url")
+        if not isinstance(raw_label, str) or not isinstance(raw_url, str):
+            continue
+        label = raw_label.strip()
+        url = raw_url.strip()
+        if label and url:
+            other.append({"label": label, "url": url})
     return {
         "linkedin": linkedin or None,
         "github": github or None,

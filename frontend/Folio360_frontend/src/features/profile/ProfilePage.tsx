@@ -14,6 +14,7 @@ import {
   FolderGit2,
   Globe,
   GraduationCap,
+  Link2,
   Lock,
   Mail,
   MapPin,
@@ -60,6 +61,7 @@ import type {
 import { ACTIVITY_OPTIONS, resolveAvatarUrl } from './profileHelpers';
 import { InterestsSelector } from './InterestsSelector';
 import { ProfilePictureEditorModal } from './ProfilePictureEditorModal';
+import { toSafeExternalUrl } from '@/utils/urlSecurity';
 
 type ProfileViewMode = 'dashboard' | 'edit';
 
@@ -75,14 +77,12 @@ const PUBLIC_SECTION_CONTROLS = [
   ['show_github', 'GitHub Link'],
 ] as const;
 
+const MAX_ADDITIONAL_LINKS = 20;
+const MAX_LINK_LABEL_LENGTH = 60;
+
 function isValidHttpUrl(value: string): boolean {
   if (!value.trim()) return true;
-  try {
-    const parsed = new URL(value.trim());
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
+  return toSafeExternalUrl(value) !== null;
 }
 
 function isValidEmail(value: string): boolean {
@@ -352,22 +352,52 @@ export const ProfilePage: React.FC = () => {
     }
 
     if (!isValidHttpUrl(website)) {
-      setSaveError('Website must start with https:// or http://.');
+      setSaveError('Website must be a valid https:// or http:// URL.');
       return;
     }
     if (!isValidHttpUrl(linkedin)) {
-      setSaveError('LinkedIn URL must start with https:// or http://.');
+      setSaveError('LinkedIn URL must be a valid https:// or http:// URL.');
       return;
     }
     if (!isValidHttpUrl(github)) {
-      setSaveError('GitHub URL must start with https:// or http://.');
+      setSaveError('GitHub URL must be a valid https:// or http:// URL.');
       return;
     }
     for (const item of customLinks) {
-      if (item.url.trim() && !isValidHttpUrl(item.url)) {
-        setSaveError(`Custom link "${item.label || item.url}" must start with https:// or http://.`);
+      const trimmedLabel = item.label.trim();
+      const trimmedUrl = item.url.trim();
+      if (!trimmedLabel && !trimmedUrl) {
+        continue;
+      }
+      if (!trimmedLabel) {
+        setSaveError(`Please provide a label for additional link "${trimmedUrl}".`);
         return;
       }
+      if (trimmedLabel.length > MAX_LINK_LABEL_LENGTH) {
+        setSaveError(
+          `Additional link label "${trimmedLabel.slice(0, 24)}…" must not exceed ${MAX_LINK_LABEL_LENGTH} characters.`,
+        );
+        return;
+      }
+      if (!trimmedUrl) {
+        setSaveError(`Please provide a URL for additional link "${trimmedLabel}".`);
+        return;
+      }
+      if (!isValidHttpUrl(trimmedUrl)) {
+        setSaveError(
+          `Additional link "${trimmedLabel}" must be a valid https:// or http:// URL.`,
+        );
+        return;
+      }
+    }
+
+    const cleanedCustomLinks = customLinks
+      .filter((l) => l.label.trim() && l.url.trim())
+      .map((l) => ({ label: l.label.trim(), url: l.url.trim() }));
+
+    if (cleanedCustomLinks.length > MAX_ADDITIONAL_LINKS) {
+      setSaveError(`At most ${MAX_ADDITIONAL_LINKS} additional links are allowed.`);
+      return;
     }
 
     setSaving(true);
@@ -381,10 +411,6 @@ export const ProfilePage: React.FC = () => {
           ? { description: activityDescriptions[key]!.trim() }
           : {}),
       }));
-
-      const cleanedCustomLinks = customLinks
-        .filter((l) => l.label.trim() && l.url.trim())
-        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }));
 
       const [updatedProfile, updatedVis, updatedComp] = await Promise.all([
         profileService.updateMe({
@@ -401,8 +427,8 @@ export const ProfilePage: React.FC = () => {
           graduation_year: parsedGradYear,
           website: website.trim() || null,
           links: {
-            ...(linkedin.trim() ? { linkedin: linkedin.trim() } : {}),
-            ...(github.trim() ? { github: github.trim() } : {}),
+            linkedin: linkedin.trim() || null,
+            github: github.trim() || null,
             other: cleanedCustomLinks,
           },
           interests,
@@ -516,6 +542,21 @@ export const ProfilePage: React.FC = () => {
 
   const publicUrl = savedUsername ? `${window.location.origin}/@${savedUsername}` : '';
   const displayEmail = contactEmail || user?.email || '';
+
+  const safeWebsiteUrl = toSafeExternalUrl(profile?.website);
+  const safeLinkedinUrl = toSafeExternalUrl(profile?.links?.linkedin);
+  const safeGithubUrl = toSafeExternalUrl(profile?.links?.github);
+  const safeAdditionalLinks = (profile?.links?.other ?? [])
+    .map((item) => {
+      const label = item.label?.trim() ?? '';
+      const safeUrl = toSafeExternalUrl(item.url);
+      if (!label || !safeUrl) return null;
+      return { label, url: safeUrl };
+    })
+    .filter((item): item is { label: string; url: string } => item !== null);
+  const hasPortfolioLinks = Boolean(
+    safeWebsiteUrl || safeLinkedinUrl || safeGithubUrl || safeAdditionalLinks.length > 0,
+  );
 
   return (
     <div className="mx-auto max-w-[1160px] px-6 py-8 md:px-10 md:py-10">
@@ -771,53 +812,76 @@ export const ProfilePage: React.FC = () => {
                 )}
               </div>
 
-              {(website || linkedin || github || customLinks.length > 0) && (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {website && (
-                    <a
-                      href={website}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
-                    >
-                      <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      Website
-                    </a>
-                  )}
-                  {linkedin && (
-                    <a
-                      href={linkedin}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
-                    >
-                      LinkedIn
-                      <ArrowUpRight className="h-3 w-3" />
-                    </a>
-                  )}
-                  {github && (
-                    <a
-                      href={github}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
-                    >
-                      GitHub
-                      <ArrowUpRight className="h-3 w-3" />
-                    </a>
-                  )}
-                  {customLinks.map((cl, idx) => (
-                    <a
-                      key={`${cl.label}-${idx}`}
-                      href={cl.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--border-medium)]"
-                    >
-                      {cl.label}
-                      <ArrowUpRight className="h-3 w-3" />
-                    </a>
-                  ))}
+              {hasPortfolioLinks && (
+                <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Portfolio Links
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {safeWebsiteUrl && (
+                      <a
+                        href={safeWebsiteUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={safeWebsiteUrl}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-secondary)]"
+                      >
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                        <span className="truncate">Website</span>
+                        <ArrowUpRight className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      </a>
+                    )}
+                    {safeLinkedinUrl && (
+                      <a
+                        href={safeLinkedinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={safeLinkedinUrl}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-secondary)]"
+                      >
+                        <svg className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77Z"
+                          />
+                        </svg>
+                        <span className="truncate">LinkedIn</span>
+                        <ArrowUpRight className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      </a>
+                    )}
+                    {safeGithubUrl && (
+                      <a
+                        href={safeGithubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={safeGithubUrl}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-secondary)]"
+                      >
+                        <svg className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-1.05-.01-1.91-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.72 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z"
+                          />
+                        </svg>
+                        <span className="truncate">GitHub</span>
+                        <ArrowUpRight className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      </a>
+                    )}
+                    {safeAdditionalLinks.map((cl, idx) => (
+                      <a
+                        key={`${cl.label}-${cl.url}-${idx}`}
+                        href={cl.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`${cl.label} — ${cl.url}`}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-secondary)]"
+                      >
+                        <Link2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                        <span className="max-w-[220px] truncate sm:max-w-[280px]">{cl.label}</span>
+                        <ArrowUpRight className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      </a>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>

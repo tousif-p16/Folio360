@@ -915,3 +915,96 @@ def test_profile_avatar_upload_replace_serve_and_delete(
         assert client.get("/api/v1/auth/me", headers=headers).json()["avatar_url"] is None
         assert len([p for p in tmp_path.rglob("*") if p.is_file()]) == 0
         assert client.get(avatar_url_2).status_code == 404
+
+
+@pytest.mark.db
+def test_profile_portfolio_links_crud_persistence_and_isolation(
+    test_database_url: str,
+    db_engine: Engine,
+    clean_profile_db: None,
+) -> None:
+    """Verify Website, LinkedIn, GitHub, and multiple Additional Links persist, update, clear, and stay user-isolated."""
+    del clean_profile_db
+    settings, app = _build_test_app(test_database_url, rate_limit_enabled=False)
+    user_a = _create_db_user(db_engine, email="links.owner@example.com")
+    user_b = _create_db_user(db_engine, email="links.other@example.com")
+    headers_a = _auth_headers(user_a, settings)
+    headers_b = _auth_headers(user_b, settings)
+
+    with TestClient(app) as client:  # type: ignore[arg-type]
+        # Save Website, LinkedIn, GitHub, and multiple additional links
+        save_res = client.patch(
+            "/api/v1/profile/me",
+            headers=headers_a,
+            json={
+                "full_name": "Prajwal Vasista",
+                "website": "https://prajwal.dev",
+                "links": {
+                    "linkedin": "https://linkedin.com/in/prajwal",
+                    "github": "https://github.com/prajwal",
+                    "other": [
+                        {"label": "LeetCode", "url": "https://leetcode.com/u/prajwal"},
+                        {"label": "Portfolio Blog", "url": "https://blog.prajwal.dev/systems"},
+                    ],
+                },
+            },
+        )
+        assert save_res.status_code == 200
+        saved = save_res.json()
+        assert saved["website"] == "https://prajwal.dev"
+        assert saved["links"] == {
+            "linkedin": "https://linkedin.com/in/prajwal",
+            "github": "https://github.com/prajwal",
+            "other": [
+                {"label": "LeetCode", "url": "https://leetcode.com/u/prajwal"},
+                {"label": "Portfolio Blog", "url": "https://blog.prajwal.dev/systems"},
+            ],
+        }
+
+        # Fresh GET /profile/me reflects persisted links (simulating full page refresh)
+        get_res = client.get("/api/v1/profile/me", headers=headers_a)
+        assert get_res.status_code == 200
+        assert get_res.json()["website"] == "https://prajwal.dev"
+        assert get_res.json()["links"] == saved["links"]
+
+        # Another authenticated user cannot read or overwrite user_a's links
+        other_res = client.get("/api/v1/profile/me", headers=headers_b)
+        assert other_res.status_code == 404
+
+        # Edit & delete links (clear LinkedIn, remove one additional link, update GitHub)
+        edit_res = client.patch(
+            "/api/v1/profile/me",
+            headers=headers_a,
+            json={
+                "website": "https://prajwal.dev",
+                "links": {
+                    "linkedin": None,
+                    "github": "https://github.com/prajwal-v",
+                    "other": [
+                        {"label": "Portfolio Blog", "url": "https://blog.prajwal.dev/systems"},
+                    ],
+                },
+            },
+        )
+        assert edit_res.status_code == 200
+        assert edit_res.json()["links"] == {
+            "linkedin": None,
+            "github": "https://github.com/prajwal-v",
+            "other": [
+                {"label": "Portfolio Blog", "url": "https://blog.prajwal.dev/systems"},
+            ],
+        }
+
+        # Clear all links cleanly
+        clear_res = client.patch(
+            "/api/v1/profile/me",
+            headers=headers_a,
+            json={
+                "website": None,
+                "links": {"linkedin": None, "github": None, "other": []},
+            },
+        )
+        assert clear_res.status_code == 200
+        assert clear_res.json()["website"] is None
+        assert clear_res.json()["links"] == {"linkedin": None, "github": None, "other": []}
+

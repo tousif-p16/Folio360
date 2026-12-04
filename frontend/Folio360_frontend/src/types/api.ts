@@ -254,8 +254,8 @@ export interface Profile {
   phone: string | null;
   website: string | null;
   links: {
-    linkedin?: string;
-    github?: string;
+    linkedin?: string | null;
+    github?: string | null;
     other: ProfileLinkItem[];
   };
   interests: string[];
@@ -1257,9 +1257,9 @@ export interface PublicProfile {
   contact_email?: string;
   phone?: string;
   links: {
-    linkedin?: string;
-    github?: string;
-    website?: string;
+    linkedin?: string | null;
+    github?: string | null;
+    website?: string | null;
     other: ProfileLinkItem[];
   };
   interests: string[];
