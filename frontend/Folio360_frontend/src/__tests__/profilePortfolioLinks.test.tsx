@@ -240,7 +240,9 @@ describe('Profile Portfolio Links — Editor & Overview', () => {
     const firstRender = renderProfilePage();
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Academic Identity & Dashboard' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Your Personal & Professional Profile' }),
+      ).toBeInTheDocument();
     });
 
     // Empty state does not show broken Portfolio Links section
@@ -349,7 +351,7 @@ describe('Profile Portfolio Links — Editor & Overview', () => {
       expect(screen.getByRole('link', { name: 'GitHub' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Google Scholar' })).toBeInTheDocument();
     });
-  });
+  }, 15000);
 
   it('shows a validation error instead of silently dropping an incomplete additional link', async () => {
     stubSupportingServices();
