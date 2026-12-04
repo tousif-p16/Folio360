@@ -5,13 +5,19 @@ import math
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps.auth import get_current_settings, rate_limit_dependency
+from app.api.deps.auth import (
+    get_current_settings,
+    get_optional_current_user,
+    rate_limit_dependency,
+    resolve_client_ip,
+)
 from app.core.config import Settings
 from app.core.exceptions import ResourceNotFoundError
 from app.core.username import normalize_slug
 from app.db.session import get_db
 from app.models.profile import UserProfile
 from app.models.skill import Skill
+from app.models.user import User
 from app.schemas.document import DocumentRef
 from app.schemas.public import (
     PublicProfileAcademics,
@@ -150,6 +156,7 @@ def get_public_profile(
     request: Request,
     response: Response,
     src: str | None = Query(default=None, max_length=24),
+    viewer: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_current_settings),
 ) -> PublicProfileResponse:
@@ -373,15 +380,25 @@ def get_public_profile(
     )
 
     view_source = "qr" if src == "qr" else "public"
-    try:
-        sharing_service.record_portfolio_view(
-            db,
-            owner_user_id=profile.user_id,
-            source=view_source,
-            referer_header=request.headers.get("referer"),
-        )
-    except Exception:
-        db.rollback()
+    purpose_header = request.headers.get("sec-purpose") or request.headers.get("purpose")
+    if sharing_service.should_record_portfolio_view(
+        owner_user_id=profile.user_id,
+        viewer_user_id=viewer.id if viewer is not None else None,
+        request_host=request.headers.get("host"),
+        referer_header=request.headers.get("referer"),
+        origin_header=request.headers.get("origin"),
+        client_ip=resolve_client_ip(request),
+        purpose_header=purpose_header,
+    ):
+        try:
+            sharing_service.record_portfolio_view(
+                db,
+                owner_user_id=profile.user_id,
+                source=view_source,
+                referer_header=request.headers.get("referer"),
+            )
+        except Exception:
+            db.rollback()
 
     return PublicProfileResponse(
         slug=profile.slug,

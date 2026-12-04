@@ -51,7 +51,7 @@ export const PublicProfilePage: React.FC = () => {
   const { handle, slug: explicitSlug } = useParams<{ handle?: string; slug?: string }>();
   const [searchParams] = useSearchParams();
   const srcParam = searchParams.get('src');
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isInitializing } = useAuth();
   const [activeTab, setActiveTab] = useState<ProfileTabKey>('overview');
 
   // Supports both `/@username` (via `/:handle`) and `/u/:slug`
@@ -68,7 +68,8 @@ export const PublicProfilePage: React.FC = () => {
       }
       return publicService.getProfile(resolvedSlug, srcParam);
     },
-    [resolvedSlug, srcParam],
+    [resolvedSlug, srcParam, isInitializing],
+    !isInitializing,
   );
 
   // Non-`@` unknown top-level paths fall back cleanly to home
@@ -128,7 +129,7 @@ export const PublicProfilePage: React.FC = () => {
       </header>
 
       <main className="relative z-10 mx-auto w-full max-w-[1120px] flex-1 px-6 py-10 md:px-10 md:py-14">
-        {loading ? (
+        {loading || isInitializing ? (
           <LoadingState label="Loading public profile" />
         ) : error || !profile ? (
           <div className="mx-auto max-w-md rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/95 p-8 text-center">

@@ -19,7 +19,7 @@ export const publicService = {
   getProfile(slug: string, src?: string | null): Promise<PublicProfile> {
     return httpClient.get<PublicProfile>(`/public/profiles/${encodeURIComponent(slug)}`, {
       query: src ? { src } : undefined,
-      skipAuth: true,
+      skipRefreshRetry: true,
     });
   },
 };

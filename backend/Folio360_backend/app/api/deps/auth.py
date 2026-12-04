@@ -241,3 +241,54 @@ def get_current_verified_user(
             public_message="Email address must be verified before accessing this resource.",
         )
     return current_user
+
+
+def get_optional_current_user(
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_current_settings),
+) -> User | None:
+    """
+    Resolve the authenticated user if a valid Bearer access token or active refresh cookie is present.
+
+    Never raises 401/403 so public endpoints remain accessible to anonymous visitors.
+    """
+    auth_header = request.headers.get("authorization")
+    if auth_header:
+        parts = auth_header.strip().split(" ", 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            token = parts[1].strip()
+            if token and not any(ch.isspace() for ch in token):
+                try:
+                    user_id, token_ver, _payload = decode_access_token(token, settings)
+                except (ValueError, RuntimeError):
+                    return None
+                user = db.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
+                if user is not None and user.is_active and user.auth_version == token_ver:
+                    return user
+        return None
+
+    # Fallback: check active httpOnly web refresh cookie (same-origin browser refresh)
+    refresh_cookie = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    if refresh_cookie and refresh_cookie.strip():
+        from datetime import datetime, timezone
+        from app.core.security import hash_opaque_token
+        from app.models.refresh_session import RefreshSession
+
+        token_hash = hash_opaque_token(refresh_cookie.strip())
+        now = datetime.now(timezone.utc)
+        session_row = db.execute(
+            select(RefreshSession).where(
+                RefreshSession.token_hash == token_hash,
+                RefreshSession.revoked_at.is_(None),
+                RefreshSession.expires_at > now,
+            )
+        ).scalar_one_or_none()
+        if session_row is not None:
+            user = db.execute(
+                select(User).where(User.id == session_row.user_id)
+            ).scalar_one_or_none()
+            if user is not None and user.is_active:
+                return user
+
+    return None
