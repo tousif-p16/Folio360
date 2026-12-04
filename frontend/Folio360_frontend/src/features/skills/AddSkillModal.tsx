@@ -17,6 +17,12 @@ export const SKILL_CATEGORY_OPTIONS: {
   { value: 'soft', label: 'Workplace & Soft Skills' },
 ];
 
+export const SKILL_CATEGORY_PLACEHOLDERS: Record<SkillCategoryKey, string> = {
+  technical: 'e.g., Financial Analysis, Clinical Assessment, Curriculum Design, Graphic Design',
+  tool: 'e.g., Microsoft Excel, Salesforce, Adobe Photoshop, Laboratory Equipment',
+  soft: 'e.g., Communication, Teamwork, Leadership, Problem Solving',
+};
+
 export const SKILL_PROFICIENCY_OPTIONS: SkillProficiency[] = [
   'Beginner',
   'Intermediate',
@@ -217,7 +223,7 @@ export const AddSkillModal: React.FC<AddSkillModalProps> = ({
                   if (nameError) setNameError(null);
                   if (submitError) setSubmitError(null);
                 }}
-                placeholder="e.g., Menu Planning, Python, AutoCAD"
+                placeholder={SKILL_CATEGORY_PLACEHOLDERS[category]}
                 aria-invalid={Boolean(nameError)}
                 className={`${INPUT_BASE_CLASS} ${
                   nameError
