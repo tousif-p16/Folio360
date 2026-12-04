@@ -14,7 +14,9 @@ from app.services.profile_service import resolve_visibility_settings
 from app.services.sharing_service import (
     MAX_RECENT_VIEW_EVENTS,
     extract_referrer_domain,
+    is_loopback_host,
     prune_recent_portfolio_views,
+    should_record_portfolio_view,
 )
 
 
@@ -108,3 +110,94 @@ def test_public_explore_route_precedes_slug_route_and_includes_academic_fields()
     assert explore.items[0].top_skills == ["Python"]
     for field in ("college", "department", "academic_year", "graduation_year"):
         assert field in PublicProfileResponse.model_fields
+
+
+def test_loopback_host_detection_and_view_filtering_rules() -> None:
+    owner_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+
+    for loopback in ("localhost", "localhost:5173", "app.localhost", "127.0.0.1", "127.0.0.1:8000", "::1", "[::1]:8000", "0.0.0.0"):
+        assert is_loopback_host(loopback) is True
+
+    for public_host in ("folio360.in", "www.linkedin.com", "203.0.113.10", None, ""):
+        assert is_loopback_host(public_host) is False
+
+    # Owner visits are excluded
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            viewer_user_id=owner_id,
+            request_host="folio360.in",
+            client_ip="203.0.113.10",
+        )
+        is False
+    )
+
+    # Localhost / loopback Host, Referer, Origin, or client_ip are excluded
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            request_host="localhost:8000",
+        )
+        is False
+    )
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            request_host="127.0.0.1:8000",
+        )
+        is False
+    )
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            request_host="folio360.in",
+            referer_header="http://localhost:5173/@prajwal",
+        )
+        is False
+    )
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            request_host="folio360.in",
+            origin_header="http://127.0.0.1:5173",
+        )
+        is False
+    )
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            request_host="folio360.in",
+            client_ip="127.0.0.1",
+        )
+        is False
+    )
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            request_host="folio360.in",
+            purpose_header="prefetch",
+        )
+        is False
+    )
+
+    # Anonymous external visitor and authenticated non-owner visitor are counted
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            viewer_user_id=None,
+            request_host="folio360.in",
+            referer_header="https://www.linkedin.com/in/recruiter",
+            client_ip="203.0.113.10",
+        )
+        is True
+    )
+    assert (
+        should_record_portfolio_view(
+            owner_user_id=owner_id,
+            viewer_user_id=other_id,
+            request_host="folio360.in",
+            client_ip="203.0.113.11",
+        )
+        is True
+    )

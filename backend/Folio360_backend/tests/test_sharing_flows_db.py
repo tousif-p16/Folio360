@@ -172,3 +172,97 @@ def test_sharing_links_visibility_filtering_and_portfolio_analytics(
             == 204
         )
         assert client.get(f"/api/v1/sharing/access/{token}").status_code == 404
+
+
+@pytest.mark.db
+def test_public_profile_analytics_excludes_owner_localhost_internal_and_counts_external(
+    test_database_url: str,
+    db_engine: Engine,
+) -> None:
+    """Verify owner visits, localhost/127.0.0.1 dev visits, internal routes, and health checks are excluded while external views count accurately."""
+    from app.models.sharing import PortfolioViewEvent
+
+    settings = _test_settings(test_database_url)
+    slug = f"analytics_{uuid.uuid4().hex[:8]}"
+    other_slug = f"visitor_{uuid.uuid4().hex[:8]}"
+    owner, _, owner_headers = _create_user_with_profile(
+        db_engine,
+        email=f"analytics.owner.{uuid.uuid4().hex[:8]}@example.com",
+        slug=slug,
+        settings=settings,
+    )
+    _, _, visitor_headers = _create_user_with_profile(
+        db_engine,
+        email=f"analytics.visitor.{uuid.uuid4().hex[:8]}@example.com",
+        slug=other_slug,
+        settings=settings,
+    )
+
+    with _build_test_app(test_database_url) as client:
+        # 1. Owner opens and refreshes their own public profile -> NOT counted
+        assert client.get(f"/api/v1/public/profiles/{slug}", headers=owner_headers).status_code == 200
+        assert client.get(f"/api/v1/public/profiles/{slug}", headers=owner_headers).status_code == 200
+
+        # 2. Owner opens profile editor, workspace routes, explore, and health checks -> NOT counted
+        assert client.get("/api/v1/profile/me", headers=owner_headers).status_code == 200
+        assert client.get("/api/v1/public/profiles/explore").status_code == 200
+        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/health/ready").status_code == 200
+
+        # 3. Localhost and 127.0.0.1 development visits -> NOT counted
+        assert (
+            client.get(
+                f"/api/v1/public/profiles/{slug}",
+                headers={"host": "localhost:8000", "referer": f"http://localhost:5173/@{slug}"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get(
+                f"/api/v1/public/profiles/{slug}",
+                headers={"host": "127.0.0.1:8000", "referer": f"http://127.0.0.1:5173/@{slug}"},
+            ).status_code
+            == 200
+        )
+
+        # Confirm zero views recorded after all excluded traffic
+        zero_analytics = client.get("/api/v1/sharing/analytics/portfolio", headers=owner_headers)
+        assert zero_analytics.status_code == 200
+        assert zero_analytics.json()["total_views"] == 0
+        assert zero_analytics.json()["views_last_7_days"] == 0
+        assert zero_analytics.json()["views_last_30_days"] == 0
+        assert zero_analytics.json()["recent_views"] == []
+        assert sum(pt["views"] for pt in zero_analytics.json()["trend"]) == 0
+
+        # 4. Anonymous external visitor (visits twice per documented per-visit policy) -> COUNTED (2)
+        ext_headers = {"host": "folio360.in", "referer": "https://www.linkedin.com/in/recruiter"}
+        assert client.get(f"/api/v1/public/profiles/{slug}", headers=ext_headers).status_code == 200
+        assert client.get(f"/api/v1/public/profiles/{slug}", headers=ext_headers).status_code == 200
+
+        # 5. Authenticated non-owner visitor -> COUNTED (+1 => total 3)
+        non_owner_headers = {**visitor_headers, "host": "folio360.in"}
+        assert client.get(f"/api/v1/public/profiles/{slug}", headers=non_owner_headers).status_code == 200
+
+        # Insert a legacy localhost recent_view event directly to verify Recent Views excludes it
+        session_local = build_sessionmaker(db_engine)
+        with session_local() as db:
+            db.add(
+                PortfolioViewEvent(
+                    owner_user_id=owner.id,
+                    source="public",
+                    referrer_domain="localhost",
+                    viewed_at=datetime.now(timezone.utc),
+                )
+            )
+            db.commit()
+
+        final_analytics = client.get("/api/v1/sharing/analytics/portfolio", headers=owner_headers)
+        assert final_analytics.status_code == 200
+        data = final_analytics.json()
+        assert data["total_views"] == 3
+        assert data["views_last_7_days"] == 3
+        assert data["views_last_30_days"] == 3
+        assert sum(pt["views"] for pt in data["trend"]) == 3
+        assert len(data["recent_views"]) == 3
+        assert all(v["referrer_domain"] != "localhost" for v in data["recent_views"])
+

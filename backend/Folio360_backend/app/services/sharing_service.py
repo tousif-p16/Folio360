@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import ipaddress
 import math
 import secrets
 from typing import Any
@@ -442,6 +443,41 @@ def access_shared_bundle(
     )
 
 
+LOOPBACK_HOSTNAMES: frozenset[str] = frozenset(
+    {"localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"}
+)
+
+
+def _strip_host_port(raw_host: str | None) -> str | None:
+    if not raw_host:
+        return None
+    cleaned = raw_host.strip().lower()
+    if not cleaned:
+        return None
+    if cleaned.startswith("["):
+        end_bracket = cleaned.find("]")
+        if end_bracket != -1:
+            return cleaned[1:end_bracket]
+    if cleaned.count(":") == 1:
+        host_part, _port = cleaned.split(":", 1)
+        return host_part.strip() or None
+    return cleaned
+
+
+def is_loopback_host(raw_host: str | None) -> bool:
+    """Return True if a hostname or IP represents localhost / loopback development traffic."""
+    host = _strip_host_port(raw_host)
+    if not host:
+        return False
+    if host in LOOPBACK_HOSTNAMES or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_unspecified
+    except ValueError:
+        return False
+
+
 def extract_referrer_domain(referer_header: str | None) -> str | None:
     """Extract only the sanitized hostname from a Referer header (privacy-conscious)."""
     if not referer_header:
@@ -452,6 +488,47 @@ def extract_referrer_domain(referer_header: str | None) -> str | None:
         return host[:120] if host else None
     except ValueError:
         return None
+
+
+def should_record_portfolio_view(
+    *,
+    owner_user_id: uuid.UUID,
+    viewer_user_id: uuid.UUID | None = None,
+    request_host: str | None = None,
+    referer_header: str | None = None,
+    origin_header: str | None = None,
+    client_ip: str | None = None,
+    purpose_header: str | None = None,
+) -> bool:
+    """
+    Determine whether a public profile request represents a countable external visit.
+
+    Excludes:
+    - Authenticated visits by the profile owner (viewer_user_id == owner_user_id)
+    - Localhost / loopback development traffic (Host, Referer, Origin, or loopback client IP)
+    - Browser speculative prefetch requests
+    """
+    if viewer_user_id is not None and viewer_user_id == owner_user_id:
+        return False
+
+    if purpose_header and "prefetch" in purpose_header.lower():
+        return False
+
+    if is_loopback_host(request_host):
+        return False
+
+    if is_loopback_host(client_ip):
+        return False
+
+    referer_host = extract_referrer_domain(referer_header)
+    if is_loopback_host(referer_host):
+        return False
+
+    origin_host = extract_referrer_domain(origin_header)
+    if is_loopback_host(origin_host):
+        return False
+
+    return True
 
 
 MAX_RECENT_VIEW_EVENTS = 10
@@ -573,10 +650,19 @@ def get_portfolio_analytics(
 
     latest_events = db.execute(
         select(PortfolioViewEvent)
-        .where(PortfolioViewEvent.owner_user_id == user_id)
+        .where(
+            PortfolioViewEvent.owner_user_id == user_id,
+            (
+                PortfolioViewEvent.referrer_domain.is_(None)
+                | ~PortfolioViewEvent.referrer_domain.in_(LOOPBACK_HOSTNAMES)
+            ),
+        )
         .order_by(PortfolioViewEvent.viewed_at.desc(), PortfolioViewEvent.id.desc())
         .limit(MAX_RECENT_VIEW_EVENTS)
     ).scalars().all()
+    latest_events = [
+        ev for ev in latest_events if not is_loopback_host(ev.referrer_domain)
+    ]
 
     return PortfolioAnalyticsResponse(
         total_views=total_views,
