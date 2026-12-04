@@ -87,6 +87,63 @@ describe('Resume Studio Quality Scoring Model', () => {
     expect(report.checks.every((c) => c.status !== 'pass')).toBe(true);
   });
 
+  it('never awards points for default template placeholders (e.g., Leadership Role — Club / Organization)', () => {
+    const placeholderResume = makeResume({
+      personal: { full_name: 'jhfbdfjhdf' },
+      content: {
+        leadership: [
+          {
+            id: 'lead-1',
+            title: 'Leadership Role',
+            subtitle: 'Club / Organization',
+            start_date: '',
+            end_date: '',
+            tags: [],
+            bullets: [],
+          },
+        ],
+        education: [
+          {
+            id: 'edu-p',
+            title: 'Degree / Program',
+            subtitle: 'Institution Name',
+            start_date: '',
+            end_date: '',
+            tags: [],
+            bullets: [],
+          },
+        ],
+        experience: [
+          {
+            id: 'exp-p',
+            title: 'Role Title',
+            subtitle: 'Company Name',
+            start_date: '',
+            end_date: '',
+            tags: [],
+            bullets: ['Key contribution or outcome'],
+          },
+        ],
+      },
+    });
+
+    const report = evaluateResumeQuality(placeholderResume);
+    expect(report.score).toBe(4); // Only the real name earns 4 pts; all placeholders earn 0
+    expect(report.tier).toBe('Insufficient Content');
+    expect(report.hasSufficientContent).toBe(false);
+    expect(report.insufficientContentReason).toMatch(/placeholder/i);
+
+    const byId = Object.fromEntries(report.checks.map((c) => [c.id, c]));
+    expect(byId.sections.status).toBe('missing');
+    expect(byId.sections.points).toBe(0);
+    expect(byId.dates.status).toBe('not_evaluated');
+    expect(byId.dates.points).toBe(0);
+    expect(byId.readability.status).toBe('not_evaluated');
+    expect(byId.readability.points).toBe(0);
+    expect(byId.verbs.status).toBe('not_evaluated');
+    expect(byId.verbs.points).toBe(0);
+  });
+
   it('gives a low score for contact details only and does not pass unevaluated checks', () => {
     const contactOnly = makeResume({
       personal: {

@@ -74,13 +74,85 @@ const MONTH_INDEX: Record<string, number> = {
   december: 12,
 };
 
+const PLACEHOLDER_TITLES = new Set([
+  'degree / program',
+  'project title',
+  'role title',
+  'certificate name',
+  'achievement title',
+  'leadership role',
+  'publication title',
+  'new entry',
+  'entry title',
+]);
+
+const PLACEHOLDER_SUBTITLES = new Set([
+  'institution name',
+  'role or category',
+  'role or tech stack',
+  'company name',
+  'issuing organization',
+  'organization / event',
+  'club / organization',
+  'organization / club',
+  'journal / conference',
+]);
+
+const PLACEHOLDER_BULLETS = new Set([
+  'key contribution or outcome',
+  'new bullet point',
+  'add bullet point',
+]);
+
+const PLACEHOLDER_NAMES = new Set(['your name', 'full name', 'student name']);
+
+const PLACEHOLDER_SKILLS = new Set(['skill name', 'new skill']);
+
+function normalizeText(raw?: string | null): string {
+  return (raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function getRealTitle(entry: ResumeEntryItem): string {
+  const trimmed = (entry.title ?? '').trim();
+  if (!trimmed || PLACEHOLDER_TITLES.has(normalizeText(trimmed))) return '';
+  return trimmed;
+}
+
+function getRealSubtitle(entry: ResumeEntryItem): string {
+  const trimmed = (entry.subtitle ?? '').trim();
+  if (!trimmed || PLACEHOLDER_SUBTITLES.has(normalizeText(trimmed))) return '';
+  return trimmed;
+}
+
+function getRealDescription(entry: ResumeEntryItem): string {
+  const trimmed = (entry.description ?? '').trim();
+  if (!trimmed || PLACEHOLDER_BULLETS.has(normalizeText(trimmed))) return '';
+  return trimmed;
+}
+
+function getRealBullets(entry: ResumeEntryItem): string[] {
+  return (entry.bullets ?? [])
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0 && !PLACEHOLDER_BULLETS.has(normalizeText(b)));
+}
+
 function isPopulatedEntry(entry: ResumeEntryItem): boolean {
   return Boolean(
+    getRealTitle(entry) ||
+      getRealSubtitle(entry) ||
+      getRealDescription(entry) ||
+      getRealBullets(entry).length > 0,
+  );
+}
+
+function isPlaceholderOnlyEntry(entry: ResumeEntryItem): boolean {
+  const hasAnyRawText = Boolean(
     entry.title?.trim() ||
       entry.subtitle?.trim() ||
       entry.description?.trim() ||
       (entry.bullets ?? []).some((b) => b.trim().length > 0),
   );
+  return hasAnyRawText && !isPopulatedEntry(entry);
 }
 
 interface ParsedDate {
@@ -173,7 +245,8 @@ export function evaluateResumeQuality(
 
   // 1. Contact & Identity (15 pts)
   const p = resume.personal;
-  const hasName = Boolean(p.full_name?.trim());
+  const cleanedName = (p.full_name ?? '').trim();
+  const hasName = Boolean(cleanedName && !PLACEHOLDER_NAMES.has(normalizeText(cleanedName)));
   const hasEmail = Boolean(p.email?.trim() && p.email.includes('@'));
   const hasLink = Boolean(p.linkedin?.trim() || p.github?.trim() || p.website?.trim());
   const hasLocationOrPhone = Boolean(p.location?.trim() || p.phone?.trim());
@@ -229,11 +302,25 @@ export function evaluateResumeQuality(
     recommendations.push(`Add ${missing.join(' and ')} to your Personal Information header.`);
   }
 
-  // Gather populated section data
+  // Gather populated section data (strictly excluding template placeholders)
   const content = resume.content;
   const summaryText = (resume.summary ?? '').trim();
+  const rawAllEntries: ResumeEntryItem[] = [
+    ...(content?.education ?? []),
+    ...(content?.projects ?? []),
+    ...(content?.experience ?? []),
+    ...(content?.certificates ?? []),
+    ...(content?.achievements ?? []),
+    ...(content?.leadership ?? []),
+    ...(content?.publications ?? []),
+  ];
+  const placeholderEntryCount = rawAllEntries.filter(isPlaceholderOnlyEntry).length;
+
   const populatedEducation = (content?.education ?? []).filter(isPopulatedEntry);
-  const populatedSkills = (content?.skills ?? []).filter((s) => Boolean(s.name?.trim()));
+  const populatedSkills = (content?.skills ?? []).filter((s) => {
+    const cleaned = (s.name ?? '').trim();
+    return Boolean(cleaned && !PLACEHOLDER_SKILLS.has(normalizeText(cleaned)));
+  });
   const populatedProjects = (content?.projects ?? []).filter(isPopulatedEntry);
   const populatedExperience = (content?.experience ?? []).filter(isPopulatedEntry);
   const populatedSupporting = [
@@ -274,7 +361,7 @@ export function evaluateResumeQuality(
   let educationPoints = 0;
   if (populatedEducation.length > 0) {
     const hasDetailedEdu = populatedEducation.some(
-      (e) => Boolean(e.title?.trim()) && Boolean(e.subtitle?.trim()),
+      (e) => Boolean(getRealTitle(e)) && Boolean(getRealSubtitle(e)),
     );
     educationPoints = hasDetailedEdu ? 10 : 6;
   }
@@ -455,11 +542,8 @@ export function evaluateResumeQuality(
     }
   }
 
-  // 8. Readability & Bullet Quality (15 pts — NOT evaluated when no bullet points exist)
-  const allBullets = allEntries
-    .flatMap((x) => x.entry.bullets ?? [])
-    .map((b) => b.trim())
-    .filter((b) => b.length > 0);
+  // 8. Readability & Bullet Quality (15 pts — NOT evaluated when no meaningful bullet points exist)
+  const allBullets = allEntries.flatMap((x) => getRealBullets(x.entry));
 
   if (allBullets.length === 0) {
     checks.push({
@@ -539,7 +623,8 @@ export function evaluateResumeQuality(
   const combinedText = [
     summaryText,
     ...allEntries.map(
-      (x) => `${x.entry.title ?? ''} ${x.entry.description ?? ''} ${(x.entry.bullets ?? []).join(' ')}`,
+      (x) =>
+        `${getRealTitle(x.entry)} ${getRealDescription(x.entry)} ${getRealBullets(x.entry).join(' ')}`,
     ),
   ]
     .join(' ')
@@ -658,7 +743,9 @@ export function evaluateResumeQuality(
   }
 
   const insufficientContentReason = !hasSufficientContent
-    ? 'Not enough resume content to evaluate quality checks yet. Add a summary, education, skills, projects, or experience to unlock full scoring.'
+    ? placeholderEntryCount > 0
+      ? 'Only default template placeholders were detected. Replace placeholder entries and add real summary, education, skills, projects, or experience to unlock full scoring.'
+      : 'Not enough resume content to evaluate quality checks yet. Add a summary, education, skills, projects, or experience to unlock full scoring.'
     : undefined;
 
   return {
