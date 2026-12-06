@@ -165,12 +165,34 @@
   animation: f360-strand-fade-in 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes f360-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.f360-hero-reveal {
+  animation: f360-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.f360-auth-reveal {
+  animation: f360-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .f360-strand-reveal {
+  .f360-strand-reveal,
+  .f360-hero-reveal,
+  .f360-auth-reveal {
     animation: none;
     opacity: 1;
+    transform: none;
   }
 }

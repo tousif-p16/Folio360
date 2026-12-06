@@ -63,6 +63,7 @@ export const PublicProjectsSection: React.FC<PublicProjectsSectionProps> = ({
                       src={safeCoverSrc}
                       alt={coverImage?.alt || proj.title}
                       loading="lazy"
+                      decoding="async"
                       onError={() => markImageFailed(safeCoverSrc)}
                       className="h-full w-full object-cover"
                     />

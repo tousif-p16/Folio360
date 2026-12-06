@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { clearDocumentThumbnailCache } from '@/features/certificates/DocumentThumbnail';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { clearDocumentThumbnailCache } from '@/features/certificates/documentThumbnailCache';
 import { authService } from '@/services/api';
 import { ApiClientError, httpClient, tokenStore } from '@/services/http';
 import type { CurrentUser } from '@/types/api';
@@ -146,23 +146,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(me);
   }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthenticated: Boolean(user),
-        isInitializing,
-        login,
-        register,
-        exchangeOAuth,
-        logout,
-        logoutAll,
-        refreshUser,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      isAuthenticated: Boolean(user),
+      isInitializing,
+      login,
+      register,
+      exchangeOAuth,
+      logout,
+      logoutAll,
+      refreshUser,
+    }),
+    [user, isInitializing, login, register, exchangeOAuth, logout, logoutAll, refreshUser],
   );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

@@ -6,6 +6,7 @@ export interface StrandCanvasProps {
   variant?: StrandVariant;
   className?: string;
   interactive?: boolean;
+  animated?: boolean;
   lightweightMobile?: boolean;
   opacityScale?: number;
 }
@@ -260,10 +261,12 @@ function computeStrandPath(
 export const StrandCanvas: React.FC<StrandCanvasProps> = ({
   variant = 'hero',
   className = '',
-  interactive = true,
+  interactive,
+  animated = true,
   lightweightMobile = true,
   opacityScale = 1,
 }) => {
+  const isInteractive = interactive ?? variant === 'hero';
   const cfg = VARIANT_CONFIGS[variant];
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pathRefs = useRef<(SVGPathElement | null)[]>([]);
@@ -304,15 +307,13 @@ export const StrandCanvas: React.FC<StrandCanvasProps> = ({
   );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !animated) return;
 
     const reducedQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (reducedQuery?.matches) {
-      return;
-    }
-
+    let disposed = false;
     let rafId = 0;
-    let isVisible = true;
+    let isIntersecting = true;
+    let isDocumentVisible = document.visibilityState === 'visible';
     let prevNow = performance.now();
     let accumulatedSec = 0;
     let lastDrawTime = 0;
@@ -325,7 +326,7 @@ export const StrandCanvas: React.FC<StrandCanvasProps> = ({
     let cachedRect: DOMRect | null = el ? el.getBoundingClientRect() : null;
 
     let resizeObserver: ResizeObserver | null = null;
-    if (el && 'ResizeObserver' in window) {
+    if (el && isInteractive && 'ResizeObserver' in window) {
       resizeObserver = new ResizeObserver(() => {
         cachedRect = el.getBoundingClientRect();
       });
@@ -333,7 +334,7 @@ export const StrandCanvas: React.FC<StrandCanvasProps> = ({
     }
 
     const handlePointerMove = (e: MouseEvent) => {
-      if (!interactive || !el || isMobile) return;
+      if (!isInteractive || !el || isMobile || !isIntersecting || !isDocumentVisible) return;
       const rect = cachedRect ?? el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -347,35 +348,31 @@ export const StrandCanvas: React.FC<StrandCanvasProps> = ({
       targetPy = 0;
     };
 
-    if (interactive && !isMobile) {
+    if (isInteractive && !isMobile) {
       window.addEventListener('mousemove', handlePointerMove, { passive: true });
       window.addEventListener('mouseleave', handlePointerLeave, { passive: true });
-    }
-
-    let observer: IntersectionObserver | null = null;
-    if (el && 'IntersectionObserver' in window) {
-      observer = new IntersectionObserver(
-        (entries) => {
-          isVisible = entries[0]?.isIntersecting ?? true;
-        },
-        { threshold: 0.02 },
-      );
-      observer.observe(el);
     }
 
     // Cap SVG path mutations to ~25fps on desktop and ~20fps on mobile to avoid main-thread/paint lag
     const minFrameIntervalMs = lightweightMobile && isMobile ? 50 : 40;
 
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
     const tick = (now: number) => {
+      rafId = 0;
+      if (disposed || !isIntersecting || !isDocumentVisible || reducedQuery?.matches) {
+        return;
+      }
+
       const dtSec = Math.min(0.08, Math.max(0, (now - prevNow) / 1000));
       const shouldSkipForThrottle = minFrameIntervalMs > 0 && now - lastDrawTime < minFrameIntervalMs;
 
-      if (
-        isVisible &&
-        document.visibilityState === 'visible' &&
-        !reducedQuery?.matches &&
-        !shouldSkipForThrottle
-      ) {
+      if (!shouldSkipForThrottle) {
         prevNow = now;
         lastDrawTime = now;
         accumulatedSec = (accumulatedSec + dtSec) % LOOP_PERIOD_SEC;
@@ -396,18 +393,60 @@ export const StrandCanvas: React.FC<StrandCanvasProps> = ({
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (disposed || rafId !== 0 || !isIntersecting || !isDocumentVisible || reducedQuery?.matches) {
+        return;
+      }
+      prevNow = performance.now();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const syncLoopState = () => {
+      if (isIntersecting && isDocumentVisible && !reducedQuery?.matches) {
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      isDocumentVisible = document.visibilityState === 'visible';
+      syncLoopState();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    const handleReducedMotionChange = () => {
+      syncLoopState();
+    };
+    reducedQuery?.addEventListener?.('change', handleReducedMotionChange);
+
+    let observer: IntersectionObserver | null = null;
+    if (el && 'IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          isIntersecting = entries[0]?.isIntersecting ?? true;
+          syncLoopState();
+        },
+        { threshold: 0.02 },
+      );
+      observer.observe(el);
+    }
+
+    syncLoopState();
 
     return () => {
-      cancelAnimationFrame(rafId);
-      if (interactive && !isMobile) {
+      disposed = true;
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      reducedQuery?.removeEventListener?.('change', handleReducedMotionChange);
+      if (isInteractive && !isMobile) {
         window.removeEventListener('mousemove', handlePointerMove);
         window.removeEventListener('mouseleave', handlePointerLeave);
       }
       resizeObserver?.disconnect();
       observer?.disconnect();
     };
-  }, [cfg, interactive, isMobile, lightweightMobile, strandMeta]);
+  }, [animated, cfg, isInteractive, isMobile, lightweightMobile, strandMeta]);
 
   return (
     <div

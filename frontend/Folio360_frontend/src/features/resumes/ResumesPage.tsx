@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Copy,
@@ -24,8 +24,11 @@ import {
 } from '@/services/api';
 import type { ApiClientError } from '@/services/http';
 import type { Resume, ResumeSummary, ResumeTemplate, UUID } from '@/types/api';
-import { ResumeEditor } from './ResumeEditor';
-import { ResumeThumbnailMini } from './ResumePreviewCanvas';
+import { ResumeThumbnailMini } from './ResumeThumbnailMini';
+
+const ResumeEditor = lazy(() =>
+  import('./ResumeEditor').then((m) => ({ default: m.ResumeEditor })),
+);
 import {
   BUILTIN_RESUME_TEMPLATES,
   type ResumePortfolioData,
@@ -254,28 +257,30 @@ export const ResumesPage: React.FC = () => {
 
   if (activeResume) {
     return (
-      <ResumeEditor
-        initialResume={activeResume}
-        templates={templates}
-        portfolioData={portfolioData}
-        initialTab={editorInitialTab}
-        manualMode={routeManualMode}
-        onEnterManualMode={() => {
-          setSearchParams({ resume: activeResume.id, mode: 'manual' });
-        }}
-        onExitManualMode={() => {
-          setSearchParams({ resume: activeResume.id });
-        }}
-        onBack={() => {
-          setActiveResume(null);
-          setSearchParams({});
-          void loadAll();
-        }}
-        onUpdated={(updated) => {
-          setActiveResume(updated);
-          setResumes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-        }}
-      />
+      <Suspense fallback={<LoadingState label="Loading resume editor" />}>
+        <ResumeEditor
+          initialResume={activeResume}
+          templates={templates}
+          portfolioData={portfolioData}
+          initialTab={editorInitialTab}
+          manualMode={routeManualMode}
+          onEnterManualMode={() => {
+            setSearchParams({ resume: activeResume.id, mode: 'manual' });
+          }}
+          onExitManualMode={() => {
+            setSearchParams({ resume: activeResume.id });
+          }}
+          onBack={() => {
+            setActiveResume(null);
+            setSearchParams({});
+            void loadAll();
+          }}
+          onUpdated={(updated) => {
+            setActiveResume(updated);
+            setResumes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          }}
+        />
+      </Suspense>
     );
   }
 

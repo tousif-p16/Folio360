@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ThemePreference } from '@/types/api';
 
 type ResolvedTheme = 'light' | 'dark';
@@ -88,13 +88,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setTheme(resolvedTheme === 'light' ? 'dark' : 'light');
   }, [resolvedTheme, setTheme]);
 
-  return (
-    <ThemeContext.Provider
-      value={{ preference, resolvedTheme, setTheme, toggleTheme, registerServerSync }}
-    >
-      {children}
-    </ThemeContext.Provider>
+  const contextValue = useMemo<ThemeContextValue>(
+    () => ({ preference, resolvedTheme, setTheme, toggleTheme, registerServerSync }),
+    [preference, resolvedTheme, setTheme, toggleTheme, registerServerSync],
   );
+
+  return <ThemeContext.Provider value={contextValue}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme(): ThemeContextValue {

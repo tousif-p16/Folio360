@@ -1,6 +1,5 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { FolioLogo } from '@/design/components/FolioLogo';
 import { ThemeToggle } from '@/design/components/ThemeToggle';
@@ -21,8 +20,6 @@ export const AuthShell: React.FC<AuthShellProps> = ({
   children,
   footer,
 }) => {
-  const prefersReducedMotion = useReducedMotion();
-
   return (
     <div className="relative min-h-screen flex flex-col bg-[var(--bg-main)] text-[var(--text-primary)] overflow-hidden">
       <div
@@ -49,12 +46,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({
       </header>
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-5 py-10 md:py-14">
-        <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-[448px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/95 p-7 shadow-sm backdrop-blur-xs sm:p-9"
-        >
+        <div className="w-full max-w-[448px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/95 p-7 shadow-sm backdrop-blur-xs sm:p-9 f360-auth-reveal">
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--text-secondary)]">
             {eyebrow}
           </p>
@@ -72,7 +64,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({
               {footer}
             </div>
           )}
-        </motion.div>
+        </div>
       </main>
     </div>
   );

@@ -43,8 +43,8 @@ export const PublicProfilePage: React.FC = () => {
       }
       return publicService.getProfile(resolvedSlug, srcParam);
     },
-    [resolvedSlug, srcParam, isInitializing, user?.id],
-    !isInitializing,
+    [resolvedSlug, srcParam, user?.id],
+    Boolean(resolvedSlug),
   );
 
   const resolved = useMemo(
@@ -114,11 +114,11 @@ export const PublicProfilePage: React.FC = () => {
       </header>
 
       <main id="profile-main" className="relative z-10 flex-1">
-        {loading || isInitializing ? (
+        {!profile && (loading || isInitializing) ? (
           <div className="mx-auto max-w-[1200px] px-6 py-12 md:px-10">
             <LoadingState label="Loading public profile" />
           </div>
-        ) : error || !profile || !resolved ? (
+        ) : (error && !profile) || !profile || !resolved ? (
           <div className="mx-auto max-w-md px-6 py-20 text-center">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-medium)] bg-[var(--bg-secondary)]">
               <Lock className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />

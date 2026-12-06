@@ -550,6 +550,8 @@ export const SharingPage: React.FC = () => {
                       <img
                         src={profile.avatar_url}
                         alt={profile.full_name}
+                        loading="lazy"
+                        decoding="async"
                         className="h-12 w-12 shrink-0 rounded-full object-cover border border-[var(--border-subtle)]"
                       />
                     ) : (
