@@ -344,9 +344,13 @@ def test_get_public_profile_current_activities_privacy_and_opt_in() -> None:
                 return SimpleNamespace(scalar_one_or_none=lambda: self.prof)
             if "user_profile_activities" in str(stmt):
                 return SimpleNamespace(
-                    scalars=lambda: SimpleNamespace(all=lambda: saved_activities)
+                    all=lambda: saved_activities,
+                    scalars=lambda: SimpleNamespace(all=lambda: saved_activities),
                 )
-            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
+            return SimpleNamespace(
+                all=lambda: [],
+                scalars=lambda: SimpleNamespace(all=lambda: []),
+            )
 
     def _make_request() -> Request:
         return Request(
