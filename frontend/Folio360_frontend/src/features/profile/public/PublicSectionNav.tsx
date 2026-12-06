@@ -23,13 +23,23 @@ export const PublicSectionNav: React.FC<PublicSectionNavProps> = ({ sections }) 
 
     if (elements.length === 0) return;
 
+    const intersecting = new Set<HTMLElement>();
+
     const observer = new IntersectionObserver(
       (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0) {
-          setActiveId(visible[0].target.id as PublicSectionId);
+        for (const entry of entries) {
+          const target = entry.target as HTMLElement;
+          if (entry.isIntersecting) {
+            intersecting.add(target);
+          } else {
+            intersecting.delete(target);
+          }
+        }
+        if (intersecting.size > 0) {
+          const topmost = Array.from(intersecting).sort(
+            (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top,
+          )[0];
+          setActiveId(topmost.id as PublicSectionId);
         }
       },
       {

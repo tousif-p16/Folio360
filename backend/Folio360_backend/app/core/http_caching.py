@@ -1,7 +1,6 @@
 """HTTP response compression and conditional media caching helpers (Stage 2B-1)."""
 
 import hashlib
-import hmac
 
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -97,6 +96,6 @@ def if_none_match_matches(if_none_match_header: str | None, etag: str) -> bool:
             return True
         normalized = _strip_weak_prefix(candidate)
         if len(normalized) >= 2 and normalized.startswith('"') and normalized.endswith('"'):
-            if hmac.compare_digest(normalized, target):
+            if normalized == target:
                 return True
     return False

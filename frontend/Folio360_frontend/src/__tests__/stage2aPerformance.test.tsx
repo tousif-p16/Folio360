@@ -35,7 +35,7 @@ vi.mock('@/services/api', async (importOriginal) => {
     resumesService: {
       ...actual.resumesService,
       list: mockResumesList,
-      getTemplates: mockResumesTemplates,
+      listTemplates: mockResumesTemplates,
       get: mockResumesGet,
     },
     profileService: {
@@ -52,7 +52,7 @@ vi.mock('@/services/api', async (importOriginal) => {
     },
     skillsService: {
       ...actual.skillsService,
-      list: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100, total_pages: 1 }),
+      listMySkills: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100, total_pages: 1 }),
     },
     experienceService: {
       ...actual.experienceService,

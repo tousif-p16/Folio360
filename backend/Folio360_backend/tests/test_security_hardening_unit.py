@@ -604,7 +604,19 @@ def test_github_portfolio_bind_cookie_pkce_roundtrip_and_tamper_rejection() -> N
         expires_at=now + timedelta(minutes=10),
         settings=settings,
     )
+    import base64
+    import json
+
+    parts = cookie.split(".")
+    assert len(parts) == 3
+    padded_payload = parts[1] + "=" * (-len(parts[1]) % 4)
+    decoded_payload_bytes = base64.urlsafe_b64decode(padded_payload.encode("ascii"))
+    decoded_payload_text = decoded_payload_bytes.decode("utf-8")
+    decoded_payload = json.loads(decoded_payload_text)
     assert verifier not in cookie
+    assert verifier not in decoded_payload_text
+    assert isinstance(decoded_payload.get("pkce_ct"), str)
+    assert decoded_payload["pkce_ct"] != verifier
 
     assert (
         _verify_github_bind_cookie(

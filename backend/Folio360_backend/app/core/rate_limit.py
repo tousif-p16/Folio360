@@ -173,10 +173,11 @@ class RedisSlidingWindowRateLimiter:
                 args=[window_ms, limit, uuid.uuid4().hex],
             )
         except Exception:
+            fail_mono = time.monotonic()
             should_log = False
             with self._circuit_lock:
-                if now_mono >= self._circuit_open_until:
-                    self._circuit_open_until = now_mono + self._circuit_breaker_seconds
+                if fail_mono >= self._circuit_open_until:
+                    self._circuit_open_until = fail_mono + self._circuit_breaker_seconds
                     should_log = True
             if should_log:
                 logger.warning("Shared rate limiter unavailable; using process-local fallback")

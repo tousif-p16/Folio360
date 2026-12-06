@@ -47,9 +47,17 @@ export const PublicProfilePage: React.FC = () => {
     Boolean(resolvedSlug),
   );
 
+  const activeProfile = useMemo(() => {
+    if (error || !profile || !resolvedSlug) return null;
+    if (profile.slug && profile.slug.toLowerCase() !== resolvedSlug.toLowerCase()) {
+      return null;
+    }
+    return profile;
+  }, [error, profile, resolvedSlug]);
+
   const resolved = useMemo(
-    () => (profile ? resolvePublicProfileSections(profile) : null),
-    [profile],
+    () => (activeProfile ? resolvePublicProfileSections(activeProfile) : null),
+    [activeProfile],
   );
 
   // Non-`@` unknown top-level paths fall back cleanly to home
@@ -57,15 +65,15 @@ export const PublicProfilePage: React.FC = () => {
     return <Navigate to="/" replace />;
   }
 
-  const canonicalSlug = profile?.slug ?? resolvedSlug;
+  const canonicalSlug = activeProfile?.slug ?? resolvedSlug;
   const isOwnProfile = Boolean(
     isAuthenticated &&
-      profile &&
-      (profile.is_owner === true ||
-        (typeof profile.is_owner !== 'boolean' &&
+      activeProfile &&
+      (activeProfile.is_owner === true ||
+        (typeof activeProfile.is_owner !== 'boolean' &&
           Boolean(user?.slug) &&
-          Boolean(profile.slug) &&
-          user!.slug.toLowerCase() === profile.slug.toLowerCase())),
+          Boolean(activeProfile.slug) &&
+          user!.slug.toLowerCase() === activeProfile.slug.toLowerCase())),
   );
 
   return (
@@ -114,11 +122,11 @@ export const PublicProfilePage: React.FC = () => {
       </header>
 
       <main id="profile-main" className="relative z-10 flex-1">
-        {!profile && (loading || isInitializing) ? (
+        {!activeProfile && (loading || isInitializing) ? (
           <div className="mx-auto max-w-[1200px] px-6 py-12 md:px-10">
             <LoadingState label="Loading public profile" />
           </div>
-        ) : (error && !profile) || !profile || !resolved ? (
+        ) : error || !activeProfile || !resolved ? (
           <div className="mx-auto max-w-md px-6 py-20 text-center">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-medium)] bg-[var(--bg-secondary)]">
               <Lock className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
@@ -151,7 +159,7 @@ export const PublicProfilePage: React.FC = () => {
                 <StrandCanvas variant="subtle" className="h-full w-full" />
               </div>
               <div className="relative z-10 mx-auto max-w-[1200px] px-6 md:px-10">
-                <PublicProfileHero profile={profile} resolved={resolved} />
+                <PublicProfileHero profile={activeProfile} resolved={resolved} />
               </div>
             </div>
 
@@ -203,7 +211,7 @@ export const PublicProfilePage: React.FC = () => {
             />
 
             <PublicContactSection
-              fullName={profile.full_name}
+              fullName={activeProfile.full_name}
               resolved={resolved}
               indexLabel={resolved.sectionIndexMap.contact}
             />
@@ -225,7 +233,7 @@ export const PublicProfilePage: React.FC = () => {
         )}
       </main>
 
-      {profile && !error && (
+      {activeProfile && (
         <footer className="relative z-10 border-t border-[var(--border-subtle)] py-6">
           <div className="mx-auto flex max-w-[1200px] items-center justify-between px-6 text-xs text-[var(--text-secondary)] md:px-10">
             <span>Published on Folio360</span>

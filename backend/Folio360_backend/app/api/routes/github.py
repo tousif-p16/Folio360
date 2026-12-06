@@ -53,8 +53,11 @@ def connect_github(
         settings=settings,
     )
     cookie_samesite = "none" if settings.COOKIE_DEPLOYMENT_MODE == "cross_site" else "lax"
+    bind_cookie_name = github_service.get_github_connect_bind_cookie_name_from_url(
+        authorization_url
+    )
     response.set_cookie(
-        key=github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME,
+        key=bind_cookie_name,
         value=bind_cookie,
         max_age=settings.OAUTH_STATE_EXPIRE_MINUTES * 60,
         path=github_service.get_github_connect_cookie_path(settings),
@@ -83,7 +86,14 @@ def github_connect_callback(
     settings: Settings = Depends(get_current_settings),
 ) -> RedirectResponse:
     """Validate state, browser binding cookie, and PKCE verifier; store encrypted token; redirect."""
-    bind_cookie = request.cookies.get(github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME)
+    state_cookie_name = github_service.get_github_connect_bind_cookie_name(state)
+    bind_cookie = request.cookies.get(state_cookie_name)
+    cookie_to_delete = state_cookie_name
+    if bind_cookie is None and state_cookie_name != github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME:
+        legacy_cookie = request.cookies.get(github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME)
+        if legacy_cookie is not None:
+            bind_cookie = legacy_cookie
+            cookie_to_delete = github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME
     redirect_url = github_service.handle_github_callback(
         db,
         code=code,
@@ -103,7 +113,7 @@ def github_connect_callback(
     )
     cookie_samesite = "none" if settings.COOKIE_DEPLOYMENT_MODE == "cross_site" else "lax"
     redirect_response.delete_cookie(
-        key=github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME,
+        key=cookie_to_delete,
         path=github_service.get_github_connect_cookie_path(settings),
         domain=None,
         secure=settings.REFRESH_COOKIE_SECURE,

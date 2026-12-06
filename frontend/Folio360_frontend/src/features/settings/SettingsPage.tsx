@@ -304,6 +304,14 @@ export const SettingsPage: React.FC = () => {
       }
       await refreshAuditLog();
     } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'EMAIL_DELIVERY_FAILED') {
+        try {
+          const refreshedAccount = await accountService.get();
+          setAccount(refreshedAccount);
+        } catch {
+          // Non-fatal account refresh failure; keep form error visible
+        }
+      }
       setEmailChangeError(
         err instanceof ApiClientError
           ? err.message

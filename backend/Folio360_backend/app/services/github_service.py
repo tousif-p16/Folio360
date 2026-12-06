@@ -55,6 +55,22 @@ def get_github_connect_cookie_path(settings: Settings) -> str:
     return f"{prefix}/github/callback"
 
 
+def get_github_connect_bind_cookie_name(raw_state: str | None) -> str:
+    """Return a distinct binding cookie name scoped to a specific OAuth state value."""
+    cleaned = (raw_state or "").strip()
+    if not cleaned:
+        return GITHUB_PORTFOLIO_BIND_COOKIE_NAME
+    return f"{GITHUB_PORTFOLIO_BIND_COOKIE_NAME}_{hash_opaque_token(cleaned)[:16]}"
+
+
+def get_github_connect_bind_cookie_name_from_url(authorization_url: str) -> str:
+    """Extract the OAuth state query parameter from authorization_url and derive its cookie name."""
+    from urllib.parse import parse_qs, urlsplit
+
+    state_vals = parse_qs(urlsplit(authorization_url).query).get("state")
+    return get_github_connect_bind_cookie_name(state_vals[0] if state_vals else None)
+
+
 def _github_bind_signing_key(settings: Settings) -> bytes:
     """Derive a domain-separated HS256 signing key for GitHub portfolio binding cookies."""
     secret = _require_jwt_secret(settings)

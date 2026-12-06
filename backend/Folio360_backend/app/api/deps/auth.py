@@ -222,7 +222,7 @@ def get_current_auth_context(
     auth_time_val = (
         int(raw_auth_time)
         if isinstance(raw_auth_time, (int, float)) and not isinstance(raw_auth_time, bool) and raw_auth_time > 0
-        else iat_val
+        else 0
     )
     return AuthenticatedUser(
         user=user,

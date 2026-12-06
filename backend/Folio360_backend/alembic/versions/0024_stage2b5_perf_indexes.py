@@ -10,10 +10,15 @@ Migration safety notes:
 - Does NOT pass `if_not_exists=True` on create_index: if a previous failed
   concurrent build left an INVALID index (`pg_index.indisvalid = false`),
   failing loudly prevents silently advancing `alembic_version` over a broken index.
-- Manual recovery if a concurrent build fails mid-flight:
-    1. Inspect `SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE NOT indisvalid;`
-    2. Run `DROP INDEX CONCURRENTLY IF EXISTS <invalid_index_name>;`
-    3. Re-run `alembic upgrade head`.
+- Manual recovery if a concurrent build fails mid-flight (partial progress):
+    1. Inspect all three Stage 2B-5 indexes (both valid and invalid):
+       `SELECT c.relname, i.indisvalid, i.indisready FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('ix_user_profiles_explore_discoverable', 'ix_skills_user_created', 'ix_share_links_user_created_id');`
+    2. If all three exist with `indisvalid = true` and `indisready = true` (only revision bookkeeping failed), run `alembic stamp 0024_stage2b5_perf_indexes`.
+    3. Otherwise, drop all three Stage 2B-5 indexes (including any completed ones) before retrying:
+       `DROP INDEX CONCURRENTLY IF EXISTS ix_share_links_user_created_id;`
+       `DROP INDEX CONCURRENTLY IF EXISTS ix_skills_user_created;`
+       `DROP INDEX CONCURRENTLY IF EXISTS ix_user_profiles_explore_discoverable;`
+       Then re-run `alembic upgrade head`.
 - Downgrade uses `DROP INDEX CONCURRENTLY IF EXISTS` so partial rollbacks succeed cleanly.
 """
 
