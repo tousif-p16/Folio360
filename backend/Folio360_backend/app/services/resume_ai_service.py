@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.http_client import get_shared_http_client
 from app.models.user import User
 from app.schemas.resume import (
     ContextOptionItem,
@@ -139,13 +140,15 @@ def _call_gemini_json(
     }
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
+    http_client = client if client is not None else get_shared_http_client(settings)
     try:
         for attempt in range(2):
-            if client is not None:
-                resp = client.post(endpoint, headers=headers, json=request_body, timeout=timeout_seconds)
-            else:
-                with httpx.Client(timeout=timeout_seconds) as http_client:
-                    resp = http_client.post(endpoint, headers=headers, json=request_body)
+            resp = http_client.post(
+                endpoint,
+                headers=headers,
+                json=request_body,
+                timeout=timeout_seconds,
+            )
             if resp.status_code != 503 or attempt == 1:
                 break
             import time

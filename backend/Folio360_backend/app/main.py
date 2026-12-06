@@ -35,11 +35,13 @@ from app.api.routes import (
 from app.core.config import Settings, get_settings, normalize_api_v1_prefix
 from app.core.exceptions import register_exception_handlers
 from app.core.http_caching import SelectiveGZipMiddleware
+from app.core.http_client import close_shared_http_client, register_http_client_owner
 from app.core.logging import setup_logging
 from app.core.oauth_middleware import OAuthSecurityResponseMiddleware
 from app.core.rate_limit import build_rate_limiter
 from app.core.security_headers import RequestBodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.services.oauth_providers import build_google_jwk_client
+from app.services.storage_service import close_cached_s3_clients, register_s3_client_owner
 from app.db.session import (
     build_engine,
     build_readiness_engine,
@@ -120,10 +122,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     db_engine: Engine | None = None
     readiness_engine: Engine | None = None
     startup_completed = False
+    app_owner_id = id(app)
 
     try:
         settings.validate_runtime_requirements()
         verify_production_asgi_trust_boundary(app, settings)
+        register_http_client_owner(app_owner_id, settings)
+        register_s3_client_owner(app_owner_id, settings)
 
         if settings.DATABASE_URL is not None:
             db_engine = build_engine(settings)
@@ -166,6 +171,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                         engine_label,
                         type(dispose_exc).__name__,
                     )
+        close_shared_http_client(owner_id=app_owner_id)
+        close_cached_s3_clients(owner_id=app_owner_id)
 
 
 def create_app(settings: Settings | None = None) -> Folio360FastAPI:

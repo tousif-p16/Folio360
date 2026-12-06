@@ -10,6 +10,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.core.config import Settings
+from app.core.http_client import get_shared_http_client
 from app.schemas.document import DocumentMimeType
 from app.schemas.document_analysis import DocumentExtractionPayload
 
@@ -140,6 +141,7 @@ class GeminiDocumentAnalyzer:
         base_url: str = "https://generativelanguage.googleapis.com",
         timeout_seconds: float = 30.0,
         client: httpx.Client | None = None,
+        settings: Settings | None = None,
     ) -> None:
         if not api_key or not api_key.strip():
             raise AIAnalyzerConfigError("Gemini API key is required")
@@ -148,6 +150,7 @@ class GeminiDocumentAnalyzer:
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
         self._injected_client = client
+        self._settings = settings
 
     def analyze_document(
         self,
@@ -190,20 +193,17 @@ class GeminiDocumentAnalyzer:
         }
 
         try:
-            if self._injected_client is not None:
-                response = self._injected_client.post(
-                    endpoint,
-                    headers=headers,
-                    json=request_body,
-                    timeout=self._timeout_seconds,
-                )
-            else:
-                with httpx.Client(timeout=self._timeout_seconds) as client:
-                    response = client.post(
-                        endpoint,
-                        headers=headers,
-                        json=request_body,
-                    )
+            http_client = (
+                self._injected_client
+                if self._injected_client is not None
+                else get_shared_http_client(self._settings)
+            )
+            response = http_client.post(
+                endpoint,
+                headers=headers,
+                json=request_body,
+                timeout=self._timeout_seconds,
+            )
         except httpx.TimeoutException as exc:
             raise AIProviderTimeoutError("AI provider request timed out") from exc
         except httpx.HTTPError as exc:
@@ -383,4 +383,5 @@ def build_ai_analyzer_provider(settings: Settings) -> AIAnalyzerProvider:
         model_name=settings.AI_ANALYZER_MODEL,
         base_url=settings.AI_ANALYZER_BASE_URL,
         timeout_seconds=settings.AI_ANALYZER_TIMEOUT_SECONDS,
+        settings=settings,
     )

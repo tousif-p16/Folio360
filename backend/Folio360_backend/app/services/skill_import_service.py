@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.http_client import get_shared_http_client
 from app.models.document import Document
 from app.models.project import Project
 from app.models.skill import Skill
@@ -177,21 +178,14 @@ def _call_gemini_json(
         "x-goog-api-key": api_key,
     }
 
+    http_client = client if client is not None else get_shared_http_client(settings)
     try:
-        if client is not None:
-            response = client.post(
-                endpoint,
-                headers=headers,
-                json=request_body,
-                timeout=settings.AI_ANALYZER_TIMEOUT_SECONDS,
-            )
-        else:
-            with httpx.Client(timeout=settings.AI_ANALYZER_TIMEOUT_SECONDS) as http_client:
-                response = http_client.post(
-                    endpoint,
-                    headers=headers,
-                    json=request_body,
-                )
+        response = http_client.post(
+            endpoint,
+            headers=headers,
+            json=request_body,
+            timeout=settings.AI_ANALYZER_TIMEOUT_SECONDS,
+        )
     except httpx.TimeoutException as exc:
         raise AIProviderTimeoutError("AI provider request timed out") from exc
     except httpx.HTTPError as exc:

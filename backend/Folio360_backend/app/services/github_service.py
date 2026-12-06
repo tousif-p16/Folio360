@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, normalize_api_v1_prefix
+from app.core.http_client import get_shared_http_client
 from app.core.exceptions import AppException, ValidationAppError
 from app.core.security import (
     PKCEDecryptionError,
@@ -236,18 +237,19 @@ def _exchange_github_code(
 ) -> tuple[str, str | None]:
     """Exchange a GitHub authorization code + PKCE verifier for an OAuth access token."""
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.post(
-                GITHUB_OAUTH_TOKEN_URL,
-                headers={"Accept": "application/json"},
-                data={
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "code": code,
-                    "code_verifier": code_verifier,
-                    "redirect_uri": redirect_uri,
-                },
-            )
+        client = get_shared_http_client(settings)
+        resp = client.post(
+            GITHUB_OAUTH_TOKEN_URL,
+            headers={"Accept": "application/json"},
+            data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "code": code,
+                "code_verifier": code_verifier,
+                "redirect_uri": redirect_uri,
+            },
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
     except httpx.HTTPError as exc:
         logger.warning("GitHub token exchange failed: %s", type(exc).__name__)
         raise AppException(
@@ -299,11 +301,12 @@ def _fetch_github_user(
 ) -> tuple[str, str, str | None]:
     """Fetch authenticated GitHub user ID, login username, and avatar URL."""
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.get(
-                f"{GITHUB_API_BASE_URL}/user",
-                headers=_github_headers(access_token),
-            )
+        client = get_shared_http_client(settings)
+        resp = client.get(
+            f"{GITHUB_API_BASE_URL}/user",
+            headers=_github_headers(access_token),
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
     except httpx.HTTPError as exc:
         logger.warning("GitHub user profile request failed: %s", type(exc).__name__)
         raise AppException(
@@ -386,17 +389,18 @@ def _fetch_github_repos(
 ) -> list[GitHubRepoSnapshot]:
     """Fetch accessible repositories for the connected GitHub account."""
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.get(
-                f"{GITHUB_API_BASE_URL}/user/repos",
-                headers=_github_headers(access_token),
-                params={
-                    "sort": "updated",
-                    "direction": "desc",
-                    "per_page": 100,
-                    "affiliation": "owner,collaborator,organization_member",
-                },
-            )
+        client = get_shared_http_client(settings)
+        resp = client.get(
+            f"{GITHUB_API_BASE_URL}/user/repos",
+            headers=_github_headers(access_token),
+            params={
+                "sort": "updated",
+                "direction": "desc",
+                "per_page": 100,
+                "affiliation": "owner,collaborator,organization_member",
+            },
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
     except httpx.HTTPError as exc:
         logger.warning("GitHub repositories request failed: %s", type(exc).__name__)
         raise AppException(
@@ -440,36 +444,38 @@ def _fetch_github_repo_details(
         return None
     encoded_full_name = f"{quote(owner, safe='')}/{quote(repo, safe='')}"
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            repo_resp = client.get(
-                f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}",
-                headers=_github_headers(access_token),
+        client = get_shared_http_client(settings)
+        repo_resp = client.get(
+            f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}",
+            headers=_github_headers(access_token),
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
+        if repo_resp.status_code == 401:
+            raise AppException(
+                message="GitHub access token rejected",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                public_message="Your GitHub authorization has expired. Please reconnect GitHub.",
+                error_code="GITHUB_TOKEN_EXPIRED",
             )
-            if repo_resp.status_code == 401:
-                raise AppException(
-                    message="GitHub access token rejected",
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    public_message="Your GitHub authorization has expired. Please reconnect GitHub.",
-                    error_code="GITHUB_TOKEN_EXPIRED",
-                )
-            if repo_resp.status_code in {403, 404}:
-                return None
-            if repo_resp.status_code != 200:
-                return None
-            repo_json = repo_resp.json()
+        if repo_resp.status_code in {403, 404}:
+            return None
+        if repo_resp.status_code != 200:
+            return None
+        repo_json = repo_resp.json()
 
-            languages: dict[str, int] = {}
-            lang_resp = client.get(
-                f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}/languages",
-                headers=_github_headers(access_token),
-            )
-            if lang_resp.status_code == 200 and isinstance(lang_resp.json(), dict):
-                languages = {
-                    str(k): int(v)
-                    for k, v in lang_resp.json().items()
-                    if isinstance(v, (int, float))
-                }
-            return _parse_github_repo(repo_json, languages=languages or None)
+        languages: dict[str, int] = {}
+        lang_resp = client.get(
+            f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}/languages",
+            headers=_github_headers(access_token),
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
+        if lang_resp.status_code == 200 and isinstance(lang_resp.json(), dict):
+            languages = {
+                str(k): int(v)
+                for k, v in lang_resp.json().items()
+                if isinstance(v, (int, float))
+            }
+        return _parse_github_repo(repo_json, languages=languages or None)
     except httpx.HTTPError:
         return None
 

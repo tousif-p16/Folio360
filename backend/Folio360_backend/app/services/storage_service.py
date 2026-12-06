@@ -10,8 +10,9 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
+import threading
 import time
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import quote
 import uuid
 
@@ -378,6 +379,107 @@ class LocalFilesystemStorage:
         return url, expires_at
 
 
+_S3ClientKey = tuple[str | None, str, str, str, str, int, float, float]
+_S3_CLIENT_LOCK = threading.Lock()
+_S3_CLIENTS: dict[_S3ClientKey, Any] = {}
+_S3_APP_OWNERS: dict[int, _S3ClientKey] = {}
+
+
+def _hash_s3_credential(secret_value: str) -> str:
+    return hashlib.sha256(secret_value.encode("utf-8")).hexdigest()
+
+
+def _build_s3_client_key(settings: Settings) -> _S3ClientKey:
+    if settings.S3_ACCESS_KEY_ID is None or settings.S3_SECRET_ACCESS_KEY is None:
+        raise RuntimeError(
+            "S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be configured for S3 storage"
+        )
+    addressing_style = "path" if settings.S3_FORCE_PATH_STYLE else "auto"
+    return (
+        settings.S3_ENDPOINT_URL,
+        settings.S3_REGION,
+        addressing_style,
+        _hash_s3_credential(settings.S3_ACCESS_KEY_ID.get_secret_value()),
+        _hash_s3_credential(settings.S3_SECRET_ACCESS_KEY.get_secret_value()),
+        int(settings.S3_MAX_POOL_CONNECTIONS),
+        float(settings.S3_CONNECT_TIMEOUT_SECONDS),
+        float(settings.S3_READ_TIMEOUT_SECONDS),
+    )
+
+
+def _create_boto3_s3_client(settings: Settings) -> Any:
+    if settings.S3_ACCESS_KEY_ID is None or settings.S3_SECRET_ACCESS_KEY is None:
+        raise RuntimeError(
+            "S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be configured for S3 storage"
+        )
+    addressing_style = "path" if settings.S3_FORCE_PATH_STYLE else "auto"
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.S3_ENDPOINT_URL,
+        region_name=settings.S3_REGION,
+        aws_access_key_id=settings.S3_ACCESS_KEY_ID.get_secret_value(),
+        aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY.get_secret_value(),
+        config=BotoConfig(
+            signature_version="s3v4",
+            s3={"addressing_style": addressing_style},
+            max_pool_connections=int(settings.S3_MAX_POOL_CONNECTIONS),
+            connect_timeout=float(settings.S3_CONNECT_TIMEOUT_SECONDS),
+            read_timeout=float(settings.S3_READ_TIMEOUT_SECONDS),
+        ),
+    )
+
+
+def register_s3_client_owner(owner_id: int, settings: Settings) -> None:
+    """Register a live application lifespan owner for its effective S3 client config (lazy)."""
+    if (
+        settings.STORAGE_BACKEND != "s3"
+        or settings.S3_ACCESS_KEY_ID is None
+        or settings.S3_SECRET_ACCESS_KEY is None
+    ):
+        return
+    key = _build_s3_client_key(settings)
+    with _S3_CLIENT_LOCK:
+        _S3_APP_OWNERS[owner_id] = key
+
+
+def _get_or_create_cached_s3_client(settings: Settings) -> Any:
+    key = _build_s3_client_key(settings)
+    with _S3_CLIENT_LOCK:
+        cached = _S3_CLIENTS.get(key)
+        if cached is not None:
+            return cached
+        client = _create_boto3_s3_client(settings)
+        _S3_CLIENTS[key] = client
+        return client
+
+
+def close_cached_s3_clients(*, owner_id: int | None = None) -> None:
+    """Close owned cached S3 client(s) and clear cache entries safely (idempotent)."""
+    clients_to_close: list[Any] = []
+    with _S3_CLIENT_LOCK:
+        if owner_id is None:
+            clients_to_close.extend(_S3_CLIENTS.values())
+            _S3_CLIENTS.clear()
+            _S3_APP_OWNERS.clear()
+        else:
+            owned_key = _S3_APP_OWNERS.pop(owner_id, None)
+            if owned_key is not None and owned_key not in _S3_APP_OWNERS.values():
+                client = _S3_CLIENTS.pop(owned_key, None)
+                if client is not None:
+                    clients_to_close.append(client)
+
+    for client in clients_to_close:
+        close_fn = getattr(client, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception as exc:
+                logger.error(
+                    "Error closing cached S3 client during cleanup: exception=%s",
+                    type(exc).__name__,
+                )
+
+
 class S3CompatibleStorage:
     """Private S3-compatible object storage backend (AWS S3 & Cloudflare R2 via boto3)."""
 
@@ -391,23 +493,7 @@ class S3CompatibleStorage:
             self._client = client
             return
 
-        if settings.S3_ACCESS_KEY_ID is None or settings.S3_SECRET_ACCESS_KEY is None:
-            raise RuntimeError(
-                "S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be configured for S3 storage"
-            )
-
-        addressing_style = "path" if settings.S3_FORCE_PATH_STYLE else "auto"
-        self._client = boto3.client(
-            "s3",
-            endpoint_url=settings.S3_ENDPOINT_URL,
-            region_name=settings.S3_REGION,
-            aws_access_key_id=settings.S3_ACCESS_KEY_ID.get_secret_value(),
-            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY.get_secret_value(),
-            config=BotoConfig(
-                signature_version="s3v4",
-                s3={"addressing_style": addressing_style},
-            ),
-        )
+        self._client = _create_boto3_s3_client(settings)
 
     def put_object(self, *, storage_key: str, data: bytes, content_type: str) -> None:
         validate_storage_key(storage_key)
@@ -545,9 +631,14 @@ class S3CompatibleStorage:
 
 
 def build_storage_backend(settings: Settings) -> StorageBackend:
-    """Instantiate the configured Document Vault storage backend."""
+    """Instantiate the configured Document Vault storage backend (reusing cached S3 clients)."""
     if settings.STORAGE_BACKEND == "s3":
-        return S3CompatibleStorage(settings=settings)
+        if not settings.S3_BUCKET_NAME:
+            raise RuntimeError("S3_BUCKET_NAME must be configured for S3 storage")
+        return S3CompatibleStorage(
+            settings=settings,
+            client=_get_or_create_cached_s3_client(settings),
+        )
     return LocalFilesystemStorage(
         root_dir=settings.DOCUMENT_LOCAL_STORAGE_DIR,
         settings=settings,
