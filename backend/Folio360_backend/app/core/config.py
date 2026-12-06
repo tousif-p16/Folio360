@@ -194,6 +194,7 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = Field(default=5, ge=1, le=50)
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100)
     DB_POOL_TIMEOUT: int = Field(default=30, ge=1, le=120)
+    DB_POOL_RECYCLE_SECONDS: int = Field(default=1800, ge=60, le=86400)
     DB_CONNECT_TIMEOUT: int = Field(default=5, ge=1, le=30)
     DB_READINESS_MAX_CONCURRENCY: int = Field(default=2, ge=1, le=10)
     DB_READINESS_CONNECT_TIMEOUT: int = Field(default=3, ge=1, le=4)

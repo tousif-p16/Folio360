@@ -32,8 +32,9 @@ from app.api.routes import (
     sharing,
     skills,
 )
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, normalize_api_v1_prefix
 from app.core.exceptions import register_exception_handlers
+from app.core.http_caching import SelectiveGZipMiddleware
 from app.core.logging import setup_logging
 from app.core.oauth_middleware import OAuthSecurityResponseMiddleware
 from app.core.rate_limit import build_rate_limiter
@@ -205,11 +206,20 @@ def create_app(settings: Settings | None = None) -> Folio360FastAPI:
     # Centralized exception handling
     register_exception_handlers(application)
 
-    # OAuth security middleware, request-size cap, and global security headers inside CORSMiddleware
-    # (Starlette applies last-added outermost)
+    # OAuth security middleware, request-size cap, selective GZip, and global security headers
+    # inside CORSMiddleware (Starlette applies last-added outermost)
+    api_prefix = normalize_api_v1_prefix(settings.API_V1_PREFIX)
     application.add_middleware(
         RequestBodySizeLimitMiddleware,
         settings=settings,
+    )
+    application.add_middleware(
+        SelectiveGZipMiddleware,
+        minimum_size=1024,
+        excluded_path_prefixes=(
+            f"{api_prefix}/auth",
+            f"{api_prefix}/account",
+        ),
     )
     application.add_middleware(
         OAuthSecurityResponseMiddleware,

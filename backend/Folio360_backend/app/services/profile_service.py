@@ -18,6 +18,7 @@ from app.core.exceptions import (
     ResourceNotFoundError,
     ValidationAppError,
 )
+from app.core.http_caching import build_media_etag, if_none_match_matches
 from app.core.username import (
     is_reserved_slug,
     validate_assignable_slug,
@@ -654,9 +655,16 @@ def get_profile_avatar_content(
     *,
     profile_id: uuid.UUID,
     token: str | None = None,
+    if_none_match: str | None = None,
     settings: Settings,
-) -> tuple[str, bytes, bool]:
-    """Read stored avatar bytes and MIME type when public or authorized by signed token."""
+) -> tuple[str, bytes | None, bool, str | None]:
+    """
+    Read stored avatar bytes and MIME type when public or authorized by signed token.
+
+    For public avatars, evaluates `If-None-Match` against a deterministic ETag derived
+    from the immutable `(avatar_storage_key, mime_type)` pair AFTER authorization and
+    visibility checks succeed, skipping storage reads on a `304 Not Modified` match.
+    """
     row = db.execute(
         select(UserProfile, User.is_active)
         .join(User, User.id == UserProfile.user_id)
@@ -695,9 +703,16 @@ def get_profile_avatar_content(
                 error_code="NOT_FOUND",
             )
 
+    mime_type = profile.avatar_mime_type or "image/jpeg"
+    etag: str | None = None
+    if is_public:
+        etag = build_media_etag(profile.avatar_storage_key, mime_type)
+        if if_none_match_matches(if_none_match, etag):
+            return mime_type, None, True, etag
+
     backend = build_storage_backend(settings)
     content = backend.read_bytes(storage_key=profile.avatar_storage_key)
-    return (profile.avatar_mime_type or "image/jpeg"), content, is_public
+    return mime_type, content, is_public, etag
 
 
 DEFAULT_VISIBILITY_SETTINGS: dict[str, Any] = {

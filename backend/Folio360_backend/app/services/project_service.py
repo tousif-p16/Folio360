@@ -15,6 +15,7 @@ from app.core.exceptions import (
     ResourceNotFoundError,
     ValidationAppError,
 )
+from app.core.http_caching import build_media_etag, if_none_match_matches
 from app.db.base import escape_like
 from app.models.profile import UserProfile
 from app.models.project import Project, ProjectImage
@@ -402,9 +403,16 @@ def get_project_image_content(
     project_id: uuid.UUID,
     image_id: uuid.UUID,
     token: str | None,
+    if_none_match: str | None = None,
     settings: Settings,
-) -> tuple[ProjectImage, bytes, bool]:
-    """Read image bytes for public projects directly, or private projects with a valid HMAC token."""
+) -> tuple[ProjectImage, bytes | None, bool, str | None]:
+    """
+    Read image bytes for public projects directly, or private projects with a valid HMAC token.
+
+    For public project images, evaluates `If-None-Match` against a deterministic ETag derived
+    from the immutable `(storage_key, mime_type)` pair AFTER authorization and visibility
+    checks succeed, skipping storage reads on a `304 Not Modified` match.
+    """
     row = db.execute(
         select(
             ProjectImage,
@@ -450,5 +458,12 @@ def get_project_image_content(
                 public_message="Project image not found.",
                 error_code="NOT_FOUND",
             )
+
+    etag: str | None = None
+    if is_public:
+        etag = build_media_etag(image.storage_key, image.mime_type)
+        if if_none_match_matches(if_none_match, etag):
+            return image, None, True, etag
+
     data = build_storage_backend(settings).read_bytes(storage_key=image.storage_key)
-    return image, data, is_public
+    return image, data, is_public, etag

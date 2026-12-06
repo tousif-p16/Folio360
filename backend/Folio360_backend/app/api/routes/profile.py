@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import (
@@ -269,25 +269,32 @@ def delete_my_avatar(
 )
 def serve_profile_avatar(
     profile_id: uuid.UUID,
+    request: Request,
     token: str | None = Query(default=None, max_length=256),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_current_settings),
 ) -> Response:
     """Stream stored profile picture bytes with safe content headers and privacy enforcement."""
-    mime_type, content, is_public = profile_service.get_profile_avatar_content(
+    mime_type, content, is_public, etag = profile_service.get_profile_avatar_content(
         db,
         profile_id=profile_id,
         token=token,
+        if_none_match=request.headers.get("if-none-match"),
         settings=settings,
     )
     cache_control = "public, max-age=300" if is_public else "private, no-store"
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": cache_control,
+    }
+    if etag is not None:
+        headers["ETag"] = etag
+    if content is None:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(
         content=content,
         media_type=mime_type,
-        headers={
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": cache_control,
-        },
+        headers=headers,
     )
 
 
