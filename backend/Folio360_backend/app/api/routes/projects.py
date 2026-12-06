@@ -50,7 +50,9 @@ def to_project_image_response(
 
 def to_project_response(record: Project, *, settings: Settings) -> ProjectResponse:
     """Serialize a Project ORM record to ProjectResponse."""
-    is_public = record.visibility == "public"
+    # Owner endpoints always issue short-lived signed image URLs so the owner can
+    # preview their own project images even when public_enabled or public_sections.projects is off.
+    is_public = False
     github_import = (
         ProjectGitHubImportMeta(
             repo_full_name=record.github_repo_full_name,
@@ -245,7 +247,7 @@ def upload_my_project_image(
     )
     return to_project_image_response(
         image,
-        is_public_project=project.visibility == "public",
+        is_public_project=False,
         settings=settings,
     )
 
@@ -282,7 +284,7 @@ def update_my_project_image(
     )
     return to_project_image_response(
         image,
-        is_public_project=project.visibility == "public",
+        is_public_project=False,
         settings=settings,
     )
 

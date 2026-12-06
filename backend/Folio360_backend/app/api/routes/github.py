@@ -1,6 +1,6 @@
 """Phase 3 separate GitHub portfolio connection and repository import routes under /api/v1/github."""
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -39,17 +39,29 @@ router = APIRouter(prefix="/github", tags=["GitHub Integration"])
 )
 def connect_github(
     payload: GitHubConnectRequest,
+    response: Response,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_current_settings),
 ) -> GitHubConnectResponse:
-    """Create a user-bound GitHub OAuth state and return the GitHub authorization URL."""
+    """Create a user-bound GitHub OAuth state + PKCE challenge and set browser binding cookie."""
     del payload.client_type
-    authorization_url = github_service.start_github_connect(
+    authorization_url, bind_cookie = github_service.start_github_connect(
         db,
         user_id=current_user.id,
         redirect_uri=payload.redirect_uri,
         settings=settings,
+    )
+    cookie_samesite = "none" if settings.COOKIE_DEPLOYMENT_MODE == "cross_site" else "lax"
+    response.set_cookie(
+        key=github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME,
+        value=bind_cookie,
+        max_age=settings.OAUTH_STATE_EXPIRE_MINUTES * 60,
+        path=github_service.get_github_connect_cookie_path(settings),
+        domain=None,
+        secure=settings.REFRESH_COOKIE_SECURE,
+        httponly=True,
+        samesite=cookie_samesite,
     )
     return GitHubConnectResponse(authorization_url=authorization_url)
 
@@ -63,21 +75,24 @@ def connect_github(
     summary="Handle GitHub OAuth callback for portfolio repository connection",
 )
 def github_connect_callback(
+    request: Request,
     code: str | None = Query(default=None),
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_current_settings),
 ) -> RedirectResponse:
-    """Validate state, store encrypted GitHub token server-side, and redirect to frontend."""
+    """Validate state, browser binding cookie, and PKCE verifier; store encrypted token; redirect."""
+    bind_cookie = request.cookies.get(github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME)
     redirect_url = github_service.handle_github_callback(
         db,
         code=code,
         state=state,
         error=error,
+        bind_cookie=bind_cookie,
         settings=settings,
     )
-    return RedirectResponse(
+    redirect_response = RedirectResponse(
         url=redirect_url,
         status_code=status.HTTP_302_FOUND,
         headers={
@@ -86,6 +101,16 @@ def github_connect_callback(
             "Referrer-Policy": "no-referrer",
         },
     )
+    cookie_samesite = "none" if settings.COOKIE_DEPLOYMENT_MODE == "cross_site" else "lax"
+    redirect_response.delete_cookie(
+        key=github_service.GITHUB_PORTFOLIO_BIND_COOKIE_NAME,
+        path=github_service.get_github_connect_cookie_path(settings),
+        domain=None,
+        secure=settings.REFRESH_COOKIE_SECURE,
+        httponly=True,
+        samesite=cookie_samesite,
+    )
+    return redirect_response
 
 
 @router.get(
@@ -113,6 +138,9 @@ def get_github_connection(
 @router.delete(
     "/connection",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[
+        Depends(rate_limit_dependency("github:disconnect", limit=20, window_seconds=900))
+    ],
     summary="Disconnect the authenticated user's GitHub portfolio connection",
 )
 def disconnect_github(

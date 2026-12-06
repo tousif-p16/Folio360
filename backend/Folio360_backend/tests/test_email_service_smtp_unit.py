@@ -295,7 +295,7 @@ def test_request_email_change_fails_and_revokes_token_when_smtp_fails(
             db,  # type: ignore[arg-type]
             user_id=user.id,
             expected_auth_version=1,
-            token_iat=now_ts,
+            auth_time=now_ts,
             new_email="new@example.com",
             current_password=None,
             ip_address="127.0.0.1",
@@ -357,7 +357,7 @@ def test_request_email_change_succeeds_when_smtp_accepts_and_confirm_enforces_ex
         _FakeDb(),  # type: ignore[arg-type]
         user_id=user.id,
         expected_auth_version=1,
-        token_iat=int(now.timestamp()),
+        auth_time=int(now.timestamp()),
         new_email="new@example.com",
         current_password=None,
         ip_address="127.0.0.1",

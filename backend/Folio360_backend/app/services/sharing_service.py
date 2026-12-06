@@ -21,6 +21,7 @@ from app.models.experience import Experience
 from app.models.profile import UserProfile
 from app.models.project import Project
 from app.models.sharing import PortfolioViewDailyStat, PortfolioViewEvent, ShareLink
+from app.models.user import User
 from app.schemas.sharing import (
     PortfolioAnalyticsResponse,
     PortfolioRecentView,
@@ -304,10 +305,19 @@ def access_shared_bundle(
         )
 
     token_hash = _hash_share_token(cleaned_token)
-    link = db.execute(
-        select(ShareLink).where(ShareLink.token_hash == token_hash)
-    ).scalar_one_or_none()
-    if link is None or _compute_status(link) != "active":
+    link_row = db.execute(
+        select(ShareLink, User.is_active)
+        .join(User, User.id == ShareLink.user_id)
+        .where(ShareLink.token_hash == token_hash)
+    ).one_or_none()
+    if link_row is None:
+        raise ResourceNotFoundError(
+            message="Share link inactive or missing",
+            public_message="Shared link is invalid or has expired.",
+            error_code="SHARE_LINK_NOT_FOUND",
+        )
+    link, owner_is_active = link_row
+    if not owner_is_active or _compute_status(link) != "active":
         raise ResourceNotFoundError(
             message="Share link inactive or missing",
             public_message="Shared link is invalid or has expired.",
@@ -426,13 +436,27 @@ def access_shared_bundle(
     link.last_accessed_at = _now_utc()
     db.commit()
 
+    vis = (
+        profile_service.resolve_visibility_settings(profile.visibility_settings)
+        if profile is not None
+        else None
+    )
+    allow_summary = bool(vis and vis["public_sections"].get("show_summary", True))
+    allow_photo = bool(
+        profile is not None
+        and profile.profile_completed
+        and vis
+        and vis["public_enabled"]
+        and vis["public_sections"].get("show_photo", True)
+    )
+
     return SharedBundleResponse(
         owner=SharedBundleOwner(
             full_name=(profile.full_name if profile and profile.full_name else "Folio360 Member"),
-            headline=profile.headline if profile else None,
+            headline=(profile.headline if profile and allow_summary else None),
             avatar_url=(
                 profile_service.resolve_public_avatar_url(profile, settings=settings)
-                if profile
+                if profile and allow_photo
                 else None
             ),
         ),

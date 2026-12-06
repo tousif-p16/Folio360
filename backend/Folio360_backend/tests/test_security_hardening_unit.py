@@ -1,6 +1,6 @@
 """Unit tests for Folio360 security hardening across headers, CORS, auth, schemas, and rate limits."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 
 from fastapi.testclient import TestClient
@@ -551,3 +551,252 @@ def test_public_avatar_policy_and_oauth_fresh_reauth() -> None:
 
     fresh_iat = int(datetime.now(timezone.utc).timestamp()) - 30
     _require_fresh_auth_for_oauth_only(_DummyDB(), user=oauth_user, token_iat=fresh_iat)  # type: ignore[arg-type]
+
+
+def test_access_token_preserves_explicit_auth_time() -> None:
+    """Access tokens must preserve an explicit immutable auth_time distinct from iat."""
+    from app.core.security import create_access_token, decode_access_token
+
+    settings = _build_unit_settings(environment="testing")
+    user_id = uuid.uuid4()
+    original_auth_time = int(datetime.now(timezone.utc).timestamp()) - 600
+
+    token_with_auth_time, _ = create_access_token(
+        user_id=user_id,
+        auth_version=0,
+        settings=settings,
+        auth_time=original_auth_time,
+    )
+    _, _, payload = decode_access_token(token_with_auth_time, settings=settings)
+    assert payload["auth_time"] == original_auth_time
+    assert payload["iat"] >= original_auth_time + 590
+
+    token_default, _ = create_access_token(
+        user_id=user_id,
+        auth_version=0,
+        settings=settings,
+    )
+    _, _, default_payload = decode_access_token(token_default, settings=settings)
+    assert default_payload["auth_time"] == default_payload["iat"]
+
+
+def test_github_portfolio_bind_cookie_pkce_roundtrip_and_tamper_rejection() -> None:
+    """GitHub portfolio OAuth binding cookie must bind user + state and protect PKCE verifier."""
+    from app.core.security import generate_pkce_verifier, hash_opaque_token
+    from app.services.github_service import (
+        _create_github_bind_cookie,
+        _verify_github_bind_cookie,
+    )
+
+    settings = _build_unit_settings(environment="testing")
+    user_id = uuid.uuid4()
+    other_user_id = uuid.uuid4()
+    state_hash = hash_opaque_token("opaque-state-token-1234567890")
+    other_state_hash = hash_opaque_token("different-state-token-9876543210")
+    verifier = generate_pkce_verifier()
+    now = datetime.now(timezone.utc)
+
+    cookie = _create_github_bind_cookie(
+        user_id=user_id,
+        state_hash=state_hash,
+        code_verifier=verifier,
+        now=now,
+        expires_at=now + timedelta(minutes=10),
+        settings=settings,
+    )
+    assert verifier not in cookie
+
+    assert (
+        _verify_github_bind_cookie(
+            cookie,
+            expected_user_id=user_id,
+            expected_state_hash=state_hash,
+            settings=settings,
+        )
+        == verifier
+    )
+    assert (
+        _verify_github_bind_cookie(
+            None,
+            expected_user_id=user_id,
+            expected_state_hash=state_hash,
+            settings=settings,
+        )
+        is None
+    )
+    assert (
+        _verify_github_bind_cookie(
+            cookie,
+            expected_user_id=other_user_id,
+            expected_state_hash=state_hash,
+            settings=settings,
+        )
+        is None
+    )
+    assert (
+        _verify_github_bind_cookie(
+            cookie,
+            expected_user_id=user_id,
+            expected_state_hash=other_state_hash,
+            settings=settings,
+        )
+        is None
+    )
+    assert (
+        _verify_github_bind_cookie(
+            cookie + "tampered",
+            expected_user_id=user_id,
+            expected_state_hash=state_hash,
+            settings=settings,
+        )
+        is None
+    )
+
+
+def test_rate_limits_enforced_on_resume_sharing_and_github_disconnect_routes() -> None:
+    """Newly hardened resume, sharing, document, and GitHub routes must declare rate limits."""
+    from app.api.routes import documents as document_routes
+    from app.api.routes import github as github_routes
+    from app.api.routes import resumes as resume_routes
+    from app.api.routes import sharing as sharing_routes
+
+    expected_routes = {
+        ("GET", "/resumes/ai/context"),
+        ("PATCH", "/resumes/{resume_id}/config"),
+        ("DELETE", "/resumes/{resume_id}"),
+        ("POST", "/resumes/{resume_id}/preview"),
+        ("POST", "/resumes/{resume_id}/generate-pdf"),
+        ("PATCH", "/sharing/links/{link_id}"),
+        ("DELETE", "/sharing/links/{link_id}"),
+        ("GET", "/sharing/analytics/portfolio"),
+        ("DELETE", "/github/connection"),
+        ("GET", "/documents/{document_id}/preview"),
+        ("GET", "/documents/{document_id}/download"),
+    }
+    found: set[tuple[str, str]] = set()
+    for router in (
+        resume_routes.router,
+        sharing_routes.router,
+        github_routes.router,
+        document_routes.router,
+    ):
+        for route in router.routes:
+            path = getattr(route, "path", None)
+            methods = getattr(route, "methods", set()) or set()
+            for method in methods:
+                key = (method, path)
+                if key in expected_routes:
+                    found.add(key)
+                    dep_names = [
+                        getattr(getattr(dep, "dependency", None), "__name__", "")
+                        for dep in getattr(route, "dependencies", [])
+                    ]
+                    assert "_enforce_rate_limit" in dep_names, f"Missing rate limit on {key}: {dep_names}"
+
+    assert found == expected_routes
+
+
+def test_oauth_fresh_auth_guard_fails_closed_when_auth_time_missing() -> None:
+    """_require_fresh_auth_for_oauth_only must fail closed when auth_time is None or 0."""
+    from app.core.exceptions import AppException
+    from app.models.user import User
+    from app.services.account_service import _require_fresh_auth_for_oauth_only
+
+    class _DummyDB:
+        def rollback(self) -> None:
+            pass
+
+    oauth_user = User(id=uuid.uuid4(), email="oauth.failclosed@example.com", password_hash=None)
+    for bad_auth_time in (None, 0, -10):
+        with pytest.raises(AppException) as exc_info:
+            _require_fresh_auth_for_oauth_only(_DummyDB(), user=oauth_user, auth_time=bad_auth_time)  # type: ignore[arg-type]
+        assert exc_info.value.status_code == 403
+        assert exc_info.value.details == {"code": "REAUTHENTICATION_REQUIRED"}
+
+
+def test_rate_limiter_concurrency_and_redis_circuit_breaker() -> None:
+    """SlidingWindowRateLimiter enforces limits under concurrency and Redis limiter trips circuit breaker."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.core.rate_limit import RedisSlidingWindowRateLimiter, SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter()
+
+    def _hit(_: int) -> bool:
+        allowed, _ = limiter.check_and_record("test:concurrent", "198.51.100.5", limit=5, window_seconds=60)
+        return allowed
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(_hit, range(20)))
+    assert sum(1 for r in results if r) == 5
+    assert sum(1 for r in results if not r) == 15
+
+    # Redis circuit breaker: after 1 Redis failure, subsequent calls within cooldown skip Redis
+    script_calls = 0
+
+    class _BrokenRedisClient:
+        def register_script(self, _lua: str):
+            def _run(**_kwargs):
+                nonlocal script_calls
+                script_calls += 1
+                raise ConnectionError("redis down")
+            return _run
+
+    redis_limiter = RedisSlidingWindowRateLimiter(
+        _BrokenRedisClient(),
+        circuit_breaker_seconds=30.0,
+    )
+    allowed_1, _ = redis_limiter.check_and_record("test:cb", "198.51.100.6", limit=2, window_seconds=60)
+    allowed_2, _ = redis_limiter.check_and_record("test:cb", "198.51.100.6", limit=2, window_seconds=60)
+    allowed_3, retry_after = redis_limiter.check_and_record("test:cb", "198.51.100.6", limit=2, window_seconds=60)
+    assert allowed_1 is True
+    assert allowed_2 is True
+    assert allowed_3 is False
+    assert retry_after >= 1
+    assert script_calls == 1  # Circuit breaker prevented hammering broken Redis on calls 2 and 3
+
+
+def test_github_non_json_provider_responses_raise_app_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Non-JSON or non-dict upstream GitHub responses must raise AppException, never 500."""
+    from app.core.exceptions import AppException
+    from app.services import github_service
+
+    class _BadJsonResp:
+        status_code = 200
+        def json(self):
+            raise ValueError("not json")
+
+    class _ListJsonResp:
+        status_code = 200
+        def json(self):
+            return ["unexpected", "list"]
+
+    class _FakeClient:
+        def __init__(self, resp):
+            self._resp = resp
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def post(self, *args, **kwargs):
+            return self._resp
+        def get(self, *args, **kwargs):
+            return self._resp
+
+    settings = _build_unit_settings(environment="testing")
+    for bad_resp in (_BadJsonResp(), _ListJsonResp()):
+        monkeypatch.setattr(github_service.httpx, "Client", lambda **kwargs: _FakeClient(bad_resp))
+        with pytest.raises(AppException) as exc1:
+            github_service._exchange_github_code(
+                code="abc",
+                code_verifier="v" * 43,
+                client_id="cid",
+                client_secret="csec",
+                redirect_uri="http://localhost:8000/api/v1/github/callback",
+                settings=settings,
+            )
+        assert exc1.value.status_code == 502
+
+        with pytest.raises(AppException) as exc2:
+            github_service._fetch_github_user(access_token="gho_tok", settings=settings)
+        assert exc2.value.status_code == 502

@@ -68,7 +68,9 @@ def explore_public_profiles(
     profiles = list(
         db.execute(
             select(UserProfile)
+            .join(User, User.id == UserProfile.user_id)
             .where(
+                User.is_active.is_(True),
                 UserProfile.profile_completed.is_(True),
                 UserProfile.slug.is_not(None),
             )
@@ -174,7 +176,12 @@ def get_public_profile(
     response.headers["Cache-Control"] = "no-store"
     cleaned_slug = normalize_slug(slug.lstrip("@"))
     profile = db.execute(
-        select(UserProfile).where(UserProfile.slug == cleaned_slug)
+        select(UserProfile)
+        .join(User, User.id == UserProfile.user_id)
+        .where(
+            UserProfile.slug == cleaned_slug,
+            User.is_active.is_(True),
+        )
     ).scalar_one_or_none()
     if profile is None or not profile.profile_completed or not profile.slug:
         raise ResourceNotFoundError(
@@ -201,7 +208,7 @@ def get_public_profile(
         education_service.list_public_educations(
             db,
             user_id=profile.user_id,
-            include_documents=bool(sections_cfg["education"]),
+            include_documents=False,
         )
         if (sections_cfg["education"] or sections_cfg["academics_cgpa"])
         else []
@@ -233,21 +240,7 @@ def get_public_profile(
                     else None
                 ),
                 achievements=list(edu.achievements or []),
-                documents=[
-                    DocumentRef(
-                        id=link.document.id,
-                        title=link.document.title,
-                        category=link.document.category,  # type: ignore[arg-type]
-                        mime_type=link.document.mime_type,  # type: ignore[arg-type]
-                    )
-                    for link in edu.document_links
-                    if (
-                        link.document is not None
-                        and link.document.show_in_education
-                        and link.document.processing_status == "ready"
-                        and link.document.storage_state == "trusted"
-                    )
-                ],
+                documents=[],
             )
             for edu in educations_raw
             if edu.visibility == "public"
@@ -457,7 +450,7 @@ def get_public_profile(
             website=profile.website,
             other=links_data["other"],
         ),
-        interests=list(profile.interests or []),
+        interests=[],
         current_activities=public_activities,
         sections=PublicProfileSections(
             education=public_educations,

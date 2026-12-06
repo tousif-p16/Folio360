@@ -16,7 +16,10 @@ from app.core.exceptions import (
     ValidationAppError,
 )
 from app.db.base import escape_like
+from app.models.profile import UserProfile
 from app.models.project import Project, ProjectImage
+from app.models.user import User
+from app.services import profile_service
 from app.schemas.project import (
     ProjectCreate,
     ProjectImageUpdate,
@@ -403,8 +406,16 @@ def get_project_image_content(
 ) -> tuple[ProjectImage, bytes, bool]:
     """Read image bytes for public projects directly, or private projects with a valid HMAC token."""
     row = db.execute(
-        select(ProjectImage, Project.visibility)
+        select(
+            ProjectImage,
+            Project.visibility,
+            User.is_active,
+            UserProfile.profile_completed,
+            UserProfile.visibility_settings,
+        )
         .join(Project, Project.id == ProjectImage.project_id)
+        .join(User, User.id == Project.user_id)
+        .outerjoin(UserProfile, UserProfile.user_id == Project.user_id)
         .where(ProjectImage.id == image_id, ProjectImage.project_id == project_id)
     ).one_or_none()
     if row is None:
@@ -413,8 +424,20 @@ def get_project_image_content(
             public_message="Project image not found.",
             error_code="NOT_FOUND",
         )
-    image, project_visibility = row
-    is_public = project_visibility == "public"
+    image, project_visibility, user_is_active, profile_completed, raw_vis = row
+    if not user_is_active:
+        raise ResourceNotFoundError(
+            message="Project image not found",
+            public_message="Project image not found.",
+            error_code="NOT_FOUND",
+        )
+    vis = profile_service.resolve_visibility_settings(raw_vis)
+    is_public = (
+        project_visibility == "public"
+        and bool(profile_completed)
+        and bool(vis["public_enabled"])
+        and bool(vis["public_sections"].get("projects", True))
+    )
     if not is_public:
         if not token or not verify_scoped_content_token(
             token,

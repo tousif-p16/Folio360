@@ -279,6 +279,11 @@ def rescan_my_document(
     "/{document_id}/preview",
     response_model=DocumentPreviewUrlResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("documents:preview-url", limit=120, window_seconds=900)
+        )
+    ],
     summary="Generate an expiring inline preview URL for an owned document",
 )
 def get_my_document_preview_url(
@@ -306,6 +311,11 @@ def get_my_document_preview_url(
     "/{document_id}/download",
     response_model=DocumentDownloadUrlResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("documents:download-url", limit=120, window_seconds=900)
+        )
+    ],
     summary="Generate an expiring attachment download URL for an owned document",
 )
 def get_my_document_download_url(

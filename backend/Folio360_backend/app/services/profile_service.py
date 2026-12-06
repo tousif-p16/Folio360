@@ -25,6 +25,7 @@ from app.core.username import (
     validate_slug_format,
 )
 from app.models.profile import THEME_PREFERENCES, UserProfile, UserProfileActivity
+from app.models.user import User
 from app.schemas.profile import (
     ProfileUpdateRequest,
     PublicSettingsUpdateRequest,
@@ -53,6 +54,7 @@ def _attach_avatar_token_if_private(
     profile_id: uuid.UUID,
     raw_url: str | None,
     has_stored_avatar: bool,
+    profile_completed: bool,
     visibility_settings: dict[str, Any] | None,
     settings: Settings | None,
 ) -> str | None:
@@ -60,7 +62,12 @@ def _attach_avatar_token_if_private(
         return raw_url
     if not has_stored_avatar or settings is None:
         return raw_url
-    if resolve_visibility_settings(visibility_settings)["public_enabled"]:
+    vis = resolve_visibility_settings(visibility_settings)
+    if (
+        profile_completed
+        and vis["public_enabled"]
+        and vis["public_sections"].get("show_photo", True)
+    ):
         return raw_url
     expires_at_ts = int(time.time()) + settings.DOCUMENT_SIGNED_URL_TTL_SECONDS
     token = generate_scoped_content_token(
@@ -78,11 +85,12 @@ def resolve_private_avatar_url(
     *,
     settings: Settings | None = None,
 ) -> str | None:
-    """Return owner-usable avatar URL, attaching a signed token when public profile is disabled."""
+    """Return owner-usable avatar URL, attaching a signed token whenever unauthenticated access is blocked."""
     return _attach_avatar_token_if_private(
         profile_id=profile.id,
         raw_url=profile.profile_picture_url,
         has_stored_avatar=bool(profile.avatar_storage_key),
+        profile_completed=bool(profile.profile_completed),
         visibility_settings=profile.visibility_settings,
         settings=settings,
     )
@@ -165,6 +173,7 @@ def get_profile_identity_summary(
         profile_id=row[0],
         raw_url=row[4],
         has_stored_avatar=bool(row[5]),
+        profile_completed=bool(row[1]),
         visibility_settings=row[6],
         settings=settings,
     )
@@ -648,17 +657,31 @@ def get_profile_avatar_content(
     settings: Settings,
 ) -> tuple[str, bytes, bool]:
     """Read stored avatar bytes and MIME type when public or authorized by signed token."""
-    profile = db.execute(
-        select(UserProfile).where(UserProfile.id == profile_id)
-    ).scalar_one_or_none()
-    if profile is None or not profile.avatar_storage_key:
+    row = db.execute(
+        select(UserProfile, User.is_active)
+        .join(User, User.id == UserProfile.user_id)
+        .where(UserProfile.id == profile_id)
+    ).one_or_none()
+    if row is None:
+        raise ResourceNotFoundError(
+            message="Profile avatar not found",
+            public_message="Profile picture not found.",
+            error_code="NOT_FOUND",
+        )
+    profile, user_is_active = row
+    if not user_is_active or not profile.avatar_storage_key:
         raise ResourceNotFoundError(
             message="Profile avatar not found",
             public_message="Profile picture not found.",
             error_code="NOT_FOUND",
         )
 
-    is_public = resolve_visibility_settings(profile.visibility_settings)["public_enabled"]
+    vis = resolve_visibility_settings(profile.visibility_settings)
+    is_public = bool(
+        profile.profile_completed
+        and vis["public_enabled"]
+        and vis["public_sections"].get("show_photo", True)
+    )
     if not is_public:
         if not token or not verify_scoped_content_token(
             token,

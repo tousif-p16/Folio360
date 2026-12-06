@@ -111,6 +111,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             settings.OAUTH_BINDING_COOKIE_NAME,
             settings.OAUTH_EXCHANGE_COOKIE_NAME,
             settings.REFRESH_COOKIE_NAME,
+            "folio360_github_connect_bind",
         ),
     )
     _reset_db_state(app)

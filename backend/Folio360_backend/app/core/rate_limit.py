@@ -135,11 +135,15 @@ class RedisSlidingWindowRateLimiter:
         *,
         key_prefix: str = "f360:rl",
         fallback: SlidingWindowRateLimiter | None = None,
+        circuit_breaker_seconds: float = 10.0,
     ) -> None:
         self._client = client
         self._prefix = key_prefix
         self._fallback = fallback or SlidingWindowRateLimiter()
         self._script = client.register_script(_REDIS_SLIDING_WINDOW_LUA)
+        self._circuit_breaker_seconds = max(0.0, float(circuit_breaker_seconds))
+        self._circuit_lock = threading.Lock()
+        self._circuit_open_until: float = 0.0
 
     def _redis_key(self, bucket: str, client_key: str) -> str:
         digest = hashlib.sha256(client_key.encode("utf-8")).hexdigest()[:32]
@@ -155,6 +159,13 @@ class RedisSlidingWindowRateLimiter:
     ) -> tuple[bool, int]:
         if limit <= 0 or window_seconds <= 0:
             raise ValueError("limit and window_seconds must be positive")
+        now_mono = time.monotonic()
+        with self._circuit_lock:
+            circuit_open = now_mono < self._circuit_open_until
+        if circuit_open:
+            return self._fallback.check_and_record(
+                bucket, client_ip, limit=limit, window_seconds=window_seconds
+            )
         window_ms = window_seconds * 1000
         try:
             allowed, oldest_ms, now_ms = self._script(
@@ -162,7 +173,13 @@ class RedisSlidingWindowRateLimiter:
                 args=[window_ms, limit, uuid.uuid4().hex],
             )
         except Exception:
-            logger.warning("Shared rate limiter unavailable; using process-local fallback")
+            should_log = False
+            with self._circuit_lock:
+                if now_mono >= self._circuit_open_until:
+                    self._circuit_open_until = now_mono + self._circuit_breaker_seconds
+                    should_log = True
+            if should_log:
+                logger.warning("Shared rate limiter unavailable; using process-local fallback")
             return self._fallback.check_and_record(
                 bucket, client_ip, limit=limit, window_seconds=window_seconds
             )

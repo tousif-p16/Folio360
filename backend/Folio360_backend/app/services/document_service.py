@@ -23,6 +23,7 @@ from app.db.base import escape_like
 from app.models.certificate import AchievementDocument, Certificate
 from app.models.document import DOCUMENT_CATEGORIES, Document, EducationDocument
 from app.models.experience import ExperienceDocument
+from app.models.user import User
 from app.schemas.document import (
     DocumentCategory,
     DocumentMimeType,
@@ -859,10 +860,19 @@ def get_local_document_content(
             error_code="FORBIDDEN",
         )
 
-    doc = db.execute(
-        select(Document).where(Document.id == document_id)
-    ).scalar_one_or_none()
-    if doc is None or doc.storage_backend != "local":
+    row = db.execute(
+        select(Document, User.is_active)
+        .join(User, User.id == Document.user_id)
+        .where(Document.id == document_id)
+    ).one_or_none()
+    if row is None:
+        raise ResourceNotFoundError(
+            message=_NOT_FOUND_MESSAGE,
+            public_message=_NOT_FOUND_PUBLIC,
+            error_code=_NOT_FOUND_CODE,
+        )
+    doc, owner_is_active = row
+    if not owner_is_active or doc.storage_backend != "local":
         raise ResourceNotFoundError(
             message=_NOT_FOUND_MESSAGE,
             public_message=_NOT_FOUND_PUBLIC,

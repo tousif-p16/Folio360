@@ -86,6 +86,11 @@ def list_resume_templates(
     "/ai/context",
     response_model=ResumeContextResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("resumes:ai-context", limit=60, window_seconds=900)
+        )
+    ],
     summary="Retrieve authorized Folio360 context options for AI resume generation",
 )
 def get_resume_ai_context(
@@ -290,6 +295,11 @@ def update_resume(
     "/{resume_id}/config",
     response_model=ResumeResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("resumes:update-config", limit=60, window_seconds=900)
+        )
+    ],
     summary="Update resume template, personal visibility, and section configuration",
 )
 def update_resume_config(
@@ -336,6 +346,11 @@ def duplicate_resume(
 @router.delete(
     "/{resume_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("resumes:delete", limit=30, window_seconds=900)
+        )
+    ],
     summary="Delete an owned resume",
 )
 def delete_resume(
@@ -352,6 +367,11 @@ def delete_resume(
     "/{resume_id}/preview",
     response_model=ResumePreviewResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("resumes:preview", limit=60, window_seconds=900)
+        )
+    ],
     summary="Render HTML preview for a resume",
 )
 def preview_resume(
@@ -372,6 +392,11 @@ def preview_resume(
     "/{resume_id}/generate-pdf",
     response_model=ResumePdfResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("resumes:generate-pdf", limit=20, window_seconds=900)
+        )
+    ],
     summary="Record PDF generation timestamp for a resume",
 )
 def generate_resume_pdf(
