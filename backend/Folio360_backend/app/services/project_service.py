@@ -15,8 +15,12 @@ from app.core.exceptions import (
     ResourceNotFoundError,
     ValidationAppError,
 )
+from app.core.http_caching import build_media_etag, if_none_match_matches
 from app.db.base import escape_like
+from app.models.profile import UserProfile
 from app.models.project import Project, ProjectImage
+from app.models.user import User
+from app.services import profile_service
 from app.schemas.project import (
     ProjectCreate,
     ProjectImageUpdate,
@@ -399,12 +403,27 @@ def get_project_image_content(
     project_id: uuid.UUID,
     image_id: uuid.UUID,
     token: str | None,
+    if_none_match: str | None = None,
     settings: Settings,
-) -> tuple[ProjectImage, bytes, bool]:
-    """Read image bytes for public projects directly, or private projects with a valid HMAC token."""
+) -> tuple[ProjectImage, bytes | None, bool, str | None]:
+    """
+    Read image bytes for public projects directly, or private projects with a valid HMAC token.
+
+    For public project images, evaluates `If-None-Match` against a deterministic ETag derived
+    from the immutable `(storage_key, mime_type)` pair AFTER authorization and visibility
+    checks succeed, skipping storage reads on a `304 Not Modified` match.
+    """
     row = db.execute(
-        select(ProjectImage, Project.visibility)
+        select(
+            ProjectImage,
+            Project.visibility,
+            User.is_active,
+            UserProfile.profile_completed,
+            UserProfile.visibility_settings,
+        )
         .join(Project, Project.id == ProjectImage.project_id)
+        .join(User, User.id == Project.user_id)
+        .outerjoin(UserProfile, UserProfile.user_id == Project.user_id)
         .where(ProjectImage.id == image_id, ProjectImage.project_id == project_id)
     ).one_or_none()
     if row is None:
@@ -413,8 +432,20 @@ def get_project_image_content(
             public_message="Project image not found.",
             error_code="NOT_FOUND",
         )
-    image, project_visibility = row
-    is_public = project_visibility == "public"
+    image, project_visibility, user_is_active, profile_completed, raw_vis = row
+    if not user_is_active:
+        raise ResourceNotFoundError(
+            message="Project image not found",
+            public_message="Project image not found.",
+            error_code="NOT_FOUND",
+        )
+    vis = profile_service.resolve_visibility_settings(raw_vis)
+    is_public = (
+        project_visibility == "public"
+        and bool(profile_completed)
+        and bool(vis["public_enabled"])
+        and bool(vis["public_sections"].get("projects", True))
+    )
     if not is_public:
         if not token or not verify_scoped_content_token(
             token,
@@ -427,5 +458,12 @@ def get_project_image_content(
                 public_message="Project image not found.",
                 error_code="NOT_FOUND",
             )
+
+    etag: str | None = None
+    if is_public:
+        etag = build_media_etag(image.storage_key, image.mime_type)
+        if if_none_match_matches(if_none_match, etag):
+            return image, None, True, etag
+
     data = build_storage_backend(settings).read_bytes(storage_key=image.storage_key)
-    return image, data, is_public
+    return image, data, is_public, etag

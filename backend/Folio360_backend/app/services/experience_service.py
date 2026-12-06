@@ -241,6 +241,7 @@ def list_public_experiences(
     *,
     user_id: uuid.UUID,
     include_skills: bool = True,
+    load_skill_entities: bool = True,
     limit: int = 200,
 ) -> list[Experience]:
     """Return public Experience records ordered for the user's public portfolio."""
@@ -261,9 +262,12 @@ def list_public_experiences(
         .limit(limit)
     )
     if include_skills:
-        stmt = stmt.options(
-            selectinload(Experience.skill_links).selectinload(ExperienceSkill.skill)
-        )
+        if load_skill_entities:
+            stmt = stmt.options(
+                selectinload(Experience.skill_links).selectinload(ExperienceSkill.skill)
+            )
+        else:
+            stmt = stmt.options(selectinload(Experience.skill_links))
     return list(db.execute(stmt).scalars().all())
 
 

@@ -39,23 +39,38 @@ _EMAIL_CHANGE_EXPIRE_HOURS = 24
 OAUTH_REAUTH_MAX_AGE_SECONDS = 300
 
 
-def _require_fresh_auth_for_oauth_only(
+def _require_fresh_auth(
     db: Session,
     *,
-    user: User,
-    token_iat: int | None,
+    auth_time: int | None,
 ) -> None:
-    """Require a recent login (<= OAUTH_REAUTH_MAX_AGE_SECONDS) for OAuth-only sensitive actions."""
-    if user.password_hash is not None or token_iat is None:
-        return
+    """Fail-closed fresh-authentication check (<= OAUTH_REAUTH_MAX_AGE_SECONDS)."""
     now_ts = int(datetime.now(timezone.utc).timestamp())
-    if token_iat <= 0 or (now_ts - token_iat) > OAUTH_REAUTH_MAX_AGE_SECONDS:
+    if (
+        auth_time is None
+        or auth_time <= 0
+        or (now_ts - auth_time) > OAUTH_REAUTH_MAX_AGE_SECONDS
+    ):
         db.rollback()
         raise auth_error(
             status_code=status.HTTP_403_FORBIDDEN,
             code="REAUTHENTICATION_REQUIRED",
             public_message="Please sign in again before performing this sensitive account action.",
         )
+
+
+def _require_fresh_auth_for_oauth_only(
+    db: Session,
+    *,
+    user: User,
+    auth_time: int | None = None,
+    token_iat: int | None = None,
+) -> None:
+    """Require a recent login (<= OAUTH_REAUTH_MAX_AGE_SECONDS) for OAuth-only sensitive actions."""
+    if user.password_hash is not None:
+        return
+    effective_auth_time = auth_time if auth_time is not None else token_iat
+    _require_fresh_auth(db, auth_time=effective_auth_time)
 
 
 def _get_constraint_name(exc: IntegrityError) -> str | None:
@@ -188,7 +203,7 @@ def request_email_change(
     *,
     user_id: uuid.UUID,
     expected_auth_version: int | None = None,
-    token_iat: int | None = None,
+    auth_time: int | None = None,
     new_email: str,
     current_password: str | None,
     ip_address: str | None,
@@ -235,7 +250,7 @@ def request_email_change(
                 public_message="Current password is incorrect.",
             )
     else:
-        _require_fresh_auth_for_oauth_only(db, user=user, token_iat=token_iat)
+        _require_fresh_auth_for_oauth_only(db, user=user, auth_time=auth_time)
 
     if canonical_new_email == user.email:
         db.rollback()
@@ -398,11 +413,24 @@ def request_email_change(
             error_code="EMAIL_TAKEN",
         ) from exc
 
-    send_email_change_verification_email(
+    send_result = send_email_change_verification_email(
         to_email=canonical_new_email,
         raw_token=raw_token,
         settings=settings,
     )
+    if not send_result.sent:
+        db.execute(
+            update(EmailChangeToken)
+            .where(EmailChangeToken.id == token_row.id)
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        db.commit()
+        raise AppException(
+            message=f"Email change confirmation delivery failed ({send_result.error_type or 'unknown'})",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            public_message="Unable to send the confirmation email right now. Please try again later.",
+            error_code="EMAIL_DELIVERY_FAILED",
+        )
     return (
         "Confirmation email sent. Your login email will update after verification.",
         canonical_new_email,
@@ -538,6 +566,7 @@ def disconnect_oauth_provider(
     *,
     user_id: uuid.UUID,
     expected_auth_version: int | None = None,
+    auth_time: int | None = None,
     provider: str,
     ip_address: str | None,
     user_agent: str | None,
@@ -565,6 +594,8 @@ def disconnect_oauth_provider(
             code="ACCOUNT_INACTIVE",
             public_message="Account is inactive.",
         )
+
+    _require_fresh_auth(db, auth_time=auth_time)
 
     linked = list(
         db.execute(
@@ -811,7 +842,7 @@ def delete_user_account(
     *,
     user_id: uuid.UUID,
     expected_auth_version: int | None = None,
-    token_iat: int | None = None,
+    auth_time: int | None = None,
     current_password: str | None,
     settings: Settings,
 ) -> None:
@@ -850,7 +881,7 @@ def delete_user_account(
                 public_message="Current password is incorrect.",
             )
     else:
-        _require_fresh_auth_for_oauth_only(db, user=user, token_iat=token_iat)
+        _require_fresh_auth_for_oauth_only(db, user=user, auth_time=auth_time)
 
     doc_keys = list(
         db.execute(

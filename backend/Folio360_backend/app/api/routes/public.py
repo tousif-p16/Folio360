@@ -1,8 +1,10 @@
 """Public profile routes under /api/v1/public/* with strict private-record filtering."""
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
 import math
-from sqlalchemy import select
+import uuid
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from sqlalchemy import case, exists, func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import (
@@ -14,14 +16,16 @@ from app.api.deps.auth import (
 from app.core.config import Settings
 from app.core.exceptions import ResourceNotFoundError
 from app.core.username import normalize_slug
+from app.db.base import escape_like
 from app.db.session import get_db
-from app.models.profile import UserProfile
+from app.models.profile import UserProfile, UserProfileActivity
 from app.models.skill import Skill
 from app.models.user import User
 from app.schemas.document import DocumentRef
 from app.schemas.public import (
     PublicProfileAcademics,
     PublicProfileAchievement,
+    PublicProfileActivity,
     PublicProfileCard,
     PublicProfileCertificate,
     PublicProfileEducation,
@@ -46,6 +50,42 @@ from app.services import (
 router = APIRouter(prefix="/public", tags=["Public Profiles"])
 
 
+_ALLOWED_EXPLORE_SECTION_KEYS: frozenset[str] = frozenset(
+    {"show_summary", "education", "skills"}
+)
+
+
+def _jsonb_public_enabled_expr():
+    """SQL predicate matching resolve_visibility_settings()['public_enabled'] (default True).
+
+    Uses fixed SQL literals so PostgreSQL can prove partial-index implication
+    under both custom and generic prepared plans.
+    """
+    return text(
+        "((user_profiles.visibility_settings -> 'public_enabled') IS NULL "
+        "OR (user_profiles.visibility_settings ->> 'public_enabled') = 'true')"
+    )
+
+
+def _jsonb_discoverable_expr():
+    """SQL predicate matching bool((visibility_settings or {}).get('discoverable', False)).
+
+    Uses fixed SQL literals so PostgreSQL can prove partial-index implication
+    under both custom and generic prepared plans.
+    """
+    return text("(user_profiles.visibility_settings ->> 'discoverable') = 'true'")
+
+
+def _jsonb_section_enabled_expr(section_key: str):
+    """SQL predicate matching resolve_visibility_settings()['public_sections'][key] (default True)."""
+    if section_key not in _ALLOWED_EXPLORE_SECTION_KEYS:
+        raise ValueError(f"Unsupported explore section key: {section_key!r}")
+    return text(
+        f"((user_profiles.visibility_settings -> 'public_sections' -> '{section_key}') IS NULL "
+        f"OR (user_profiles.visibility_settings -> 'public_sections' ->> '{section_key}') = 'true')"
+    )
+
+
 @router.get(
     "/profiles/explore",
     response_model=PublicProfileExploreResponse,
@@ -64,78 +104,125 @@ def explore_public_profiles(
     settings: Settings = Depends(get_current_settings),
 ) -> PublicProfileExploreResponse:
     """Return paginated public profiles opted into Explore discovery."""
-    profiles = list(
-        db.execute(
-            select(UserProfile)
-            .where(
-                UserProfile.profile_completed.is_(True),
-                UserProfile.slug.is_not(None),
-            )
-            .order_by(UserProfile.updated_at.desc())
-            .limit(200)
-        )
-        .scalars()
-        .all()
-    )
-
     q_lower = q.strip().lower() if q else ""
     skill_lower = skill.strip().lower() if skill else ""
 
-    discoverable_profiles = []
-    for prof in profiles:
-        vis = profile_service.resolve_visibility_settings(prof.visibility_settings)
-        raw_discoverable = bool((prof.visibility_settings or {}).get("discoverable", False))
-        if not vis["public_enabled"] or not raw_discoverable:
-            continue
-        if q_lower:
-            haystack = " ".join(
-                part for part in (prof.full_name, prof.headline, prof.slug, prof.college) if part
-            ).lower()
-            if q_lower not in haystack:
-                continue
-        discoverable_profiles.append((prof, vis))
+    filters = [
+        User.is_active.is_(True),
+        UserProfile.profile_completed.is_(True),
+        UserProfile.slug.is_not(None),
+        _jsonb_public_enabled_expr(),
+        _jsonb_discoverable_expr(),
+    ]
 
-    user_ids = [prof.user_id for prof, _ in discoverable_profiles]
-    skills_by_user: dict[object, list[str]] = {uid: [] for uid in user_ids}
-    if user_ids:
-        skill_rows = list(
-            db.execute(
-                select(Skill.user_id, Skill.name)
-                .where(Skill.user_id.in_(user_ids))
-                .order_by(Skill.created_at.desc())
-            ).all()
+    if q_lower:
+        q_pattern = f"%{escape_like(q_lower)}%"
+        haystack_expr = func.concat_ws(
+            " ",
+            UserProfile.full_name,
+            UserProfile.slug,
+            case((_jsonb_section_enabled_expr("show_summary"), UserProfile.headline), else_=None),
+            case((_jsonb_section_enabled_expr("education"), UserProfile.college), else_=None),
         )
-        for uid, sname in skill_rows:
-            bucket = skills_by_user.setdefault(uid, [])
-            if sname not in bucket:
-                bucket.append(sname)
+        filters.append(haystack_expr.ilike(q_pattern, escape="\\"))
 
-    cards: list[PublicProfileCard] = []
-    for prof, vis in discoverable_profiles:
-        user_skills = skills_by_user.get(prof.user_id, [])
-        if skill_lower and not any(skill_lower in s.lower() for s in user_skills):
-            continue
-        show_photo = bool(vis["public_sections"].get("show_photo", True))
-        show_skills = bool(vis["public_sections"].get("skills", True))
-        cards.append(
-            PublicProfileCard(
-                slug=prof.slug or "",
-                full_name=prof.full_name or prof.slug or "",
-                headline=prof.headline,
-                avatar_url=(
-                    profile_service.resolve_public_avatar_url(prof, settings=settings)
-                    if show_photo
-                    else None
-                ),
-                top_skills=user_skills[:5] if show_skills else [],
+    if skill_lower:
+        skill_pattern = f"%{escape_like(skill_lower)}%"
+        filters.append(_jsonb_section_enabled_expr("skills"))
+        filters.append(
+            exists(
+                select(1).where(
+                    Skill.user_id == UserProfile.user_id,
+                    Skill.name.ilike(skill_pattern, escape="\\"),
+                )
             )
         )
 
-    total = len(cards)
+    total = int(
+        db.execute(
+            select(func.count())
+            .select_from(UserProfile)
+            .join(User, User.id == UserProfile.user_id)
+            .where(*filters)
+        ).scalar_one()
+        or 0
+    )
     total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
     offset = (page - 1) * page_size
+    if total == 0 or offset >= total:
+        return PublicProfileExploreResponse(
+            items=[],
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+        )
+
+    page_rows = list(
+        db.execute(
+            select(
+                UserProfile.user_id,
+                UserProfile.slug,
+                UserProfile.full_name,
+                UserProfile.headline,
+                UserProfile.avatar_storage_key,
+                UserProfile.profile_picture_url,
+                UserProfile.visibility_settings,
+            )
+            .join(User, User.id == UserProfile.user_id)
+            .where(*filters)
+            .order_by(UserProfile.updated_at.desc(), UserProfile.id.desc())
+            .offset(offset)
+            .limit(page_size)
+        ).all()
+    )
+
+    resolved_page = [
+        (row, profile_service.resolve_visibility_settings(row.visibility_settings))
+        for row in page_rows
+    ]
+    skill_enabled_user_ids = [
+        row.user_id
+        for row, vis in resolved_page
+        if vis["public_sections"].get("skills", True)
+    ]
+    skills_by_user: dict[object, list[str]] = {}
+    if skill_enabled_user_ids:
+        skill_rows = db.execute(
+            select(Skill.user_id, Skill.name)
+            .where(Skill.user_id.in_(skill_enabled_user_ids))
+            .order_by(Skill.created_at.desc())
+        ).all()
+        for uid, sname in skill_rows:
+            bucket = skills_by_user.setdefault(uid, [])
+            if len(bucket) < 5 and sname not in bucket:
+                bucket.append(sname)
+
+    cards: list[PublicProfileCard] = []
+    for row, vis in resolved_page:
+        show_photo = bool(vis["public_sections"].get("show_photo", True))
+        show_skills = bool(vis["public_sections"].get("skills", True))
+        visible_skills = skills_by_user.get(row.user_id, []) if show_skills else []
+        cards.append(
+            PublicProfileCard(
+                slug=row.slug or "",
+                full_name=row.full_name or row.slug or "",
+                headline=(
+                    row.headline
+                    if vis["public_sections"].get("show_summary", True)
+                    else None
+                ),
+                avatar_url=(
+                    profile_service.resolve_public_avatar_url(row, settings=settings)
+                    if show_photo
+                    else None
+                ),
+                top_skills=visible_skills[:5],
+            )
+        )
+
     return PublicProfileExploreResponse(
-        items=cards[offset : offset + page_size],
+        items=cards,
         total=total,
         page=page,
         page_size=page_size,
@@ -165,7 +252,12 @@ def get_public_profile(
     response.headers["Cache-Control"] = "no-store"
     cleaned_slug = normalize_slug(slug.lstrip("@"))
     profile = db.execute(
-        select(UserProfile).where(UserProfile.slug == cleaned_slug)
+        select(UserProfile)
+        .join(User, User.id == UserProfile.user_id)
+        .where(
+            UserProfile.slug == cleaned_slug,
+            User.is_active.is_(True),
+        )
     ).scalar_one_or_none()
     if profile is None or not profile.profile_completed or not profile.slug:
         raise ResourceNotFoundError(
@@ -192,7 +284,7 @@ def get_public_profile(
         education_service.list_public_educations(
             db,
             user_id=profile.user_id,
-            include_documents=bool(sections_cfg["education"]),
+            include_documents=False,
         )
         if (sections_cfg["education"] or sections_cfg["academics_cgpa"])
         else []
@@ -224,21 +316,7 @@ def get_public_profile(
                     else None
                 ),
                 achievements=list(edu.achievements or []),
-                documents=[
-                    DocumentRef(
-                        id=link.document.id,
-                        title=link.document.title,
-                        category=link.document.category,  # type: ignore[arg-type]
-                        mime_type=link.document.mime_type,  # type: ignore[arg-type]
-                    )
-                    for link in edu.document_links
-                    if (
-                        link.document is not None
-                        and link.document.show_in_education
-                        and link.document.processing_status == "ready"
-                        and link.document.storage_state == "trusted"
-                    )
-                ],
+                documents=[],
             )
             for edu in educations_raw
             if edu.visibility == "public"
@@ -263,17 +341,17 @@ def get_public_profile(
                     continue
 
     public_skills: list[PublicProfileSkill] = []
+    skill_name_by_id: dict[uuid.UUID, str] = {}
     if sections_cfg["skills"]:
         skill_rows = list(
             db.execute(
-                select(Skill)
+                select(Skill.id, Skill.name, Skill.category, Skill.proficiency)
                 .where(Skill.user_id == profile.user_id)
                 .order_by(Skill.created_at.desc())
                 .limit(200)
-            )
-            .scalars()
-            .all()
+            ).all()
         )
+        skill_name_by_id = {sk.id: sk.name for sk in skill_rows}
         public_skills = [
             PublicProfileSkill(
                 name=sk.name,
@@ -349,8 +427,31 @@ def get_public_profile(
         else []
     )
 
-    public_experiences = (
-        [
+    public_experiences: list[PublicProfileExperience] = []
+    if sections_cfg["experience"]:
+        experiences_raw = experience_service.list_public_experiences(
+            db,
+            user_id=profile.user_id,
+            include_skills=bool(sections_cfg["skills"]),
+            load_skill_entities=False,
+        )
+        if sections_cfg["skills"]:
+            missing_skill_ids = {
+                link.skill_id
+                for exp in experiences_raw
+                for link in exp.skill_links
+                if link.skill_id not in skill_name_by_id
+            }
+            if missing_skill_ids:
+                missing_skill_rows = db.execute(
+                    select(Skill.id, Skill.name).where(
+                        Skill.user_id == profile.user_id,
+                        Skill.id.in_(missing_skill_ids),
+                    )
+                ).all()
+                for sk_id, sk_name in missing_skill_rows:
+                    skill_name_by_id[sk_id] = sk_name
+        public_experiences = [
             PublicProfileExperience(
                 type=exp.type,
                 organization=exp.organization,
@@ -364,21 +465,41 @@ def get_public_profile(
                 description=exp.description,
                 highlights=list(exp.highlights or []),
                 skills=(
-                    [link.skill.name for link in exp.skill_links if link.skill is not None]
+                    [
+                        skill_name_by_id[link.skill_id]
+                        for link in exp.skill_links
+                        if link.skill_id in skill_name_by_id
+                    ]
                     if sections_cfg["skills"]
                     else []
                 ),
                 featured=exp.featured,
             )
-            for exp in experience_service.list_public_experiences(
-                db,
-                user_id=profile.user_id,
-                include_skills=bool(sections_cfg["skills"]),
-            )
+            for exp in experiences_raw
         ]
-        if sections_cfg["experience"]
-        else []
-    )
+
+    public_activities: list[PublicProfileActivity] = []
+    if sections_cfg.get("current_activities", False):
+        activity_rows = list(
+            db.execute(
+                select(
+                    UserProfileActivity.activity_key,
+                    UserProfileActivity.custom_label,
+                    UserProfileActivity.description,
+                )
+                .where(UserProfileActivity.profile_id == profile.id)
+                .order_by(UserProfileActivity.display_order.asc())
+                .limit(20)
+            ).all()
+        )
+        public_activities = [
+            PublicProfileActivity(
+                key=act.activity_key,
+                label=act.custom_label,
+                description=act.description,
+            )
+            for act in activity_rows
+        ]
 
     view_source = "qr" if src == "qr" else "public"
     purpose_header = request.headers.get("sec-purpose") or request.headers.get("purpose")
@@ -401,10 +522,13 @@ def get_public_profile(
         except Exception:
             db.rollback()
 
+    is_owner = bool(viewer is not None and viewer.id == profile.user_id)
+
     return PublicProfileResponse(
         slug=profile.slug,
+        is_owner=is_owner,
         full_name=profile.full_name or profile.slug,
-        headline=profile.headline,
+        headline=profile.headline if sections_cfg.get("show_summary", True) else None,
         bio=profile.bio if sections_cfg.get("show_summary", True) else None,
         avatar_url=(
             profile_service.resolve_public_avatar_url(profile, settings=settings)
@@ -424,7 +548,8 @@ def get_public_profile(
             website=profile.website,
             other=links_data["other"],
         ),
-        interests=list(profile.interests or []),
+        interests=[],
+        current_activities=public_activities,
         sections=PublicProfileSections(
             education=public_educations,
             academics=public_academics,

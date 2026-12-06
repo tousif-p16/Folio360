@@ -3,6 +3,14 @@ import { Eye, FileImage, FileText, Loader2 } from 'lucide-react';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { documentsService, openDocumentSignedUrl } from '@/services/api';
 import type { DocumentRef } from '@/types/api';
+import {
+  clearDocumentThumbnailCache,
+  inFlightRenders,
+  renderedThumbnailCache,
+  setCachedThumbnail,
+} from './documentThumbnailCache';
+
+export { clearDocumentThumbnailCache };
 
 interface DocumentThumbnailProps {
   doc: DocumentRef;
@@ -17,20 +25,6 @@ const IMAGE_MIME_TYPES = new Set([
   'image/jpg',
   'image/webp',
 ]);
-
-const MAX_CACHE_ENTRIES = 60;
-const renderedThumbnailCache = new Map<string, string>();
-const inFlightRenders = new Map<string, Promise<string>>();
-
-export function clearDocumentThumbnailCache(): void {
-  for (const cachedUrl of renderedThumbnailCache.values()) {
-    if (cachedUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(cachedUrl);
-    }
-  }
-  renderedThumbnailCache.clear();
-  inFlightRenders.clear();
-}
 
 export function isImageMimeType(mime: string): boolean {
   return IMAGE_MIME_TYPES.has(mime.toLowerCase());
@@ -48,20 +42,6 @@ export function formatMimeShort(mime: string): string {
   if (lower === 'image/webp') return 'WEBP';
   const parts = lower.split('/');
   return (parts[1] ?? lower).toUpperCase();
-}
-
-function setCachedThumbnail(key: string, dataUrlOrBlobUrl: string): void {
-  if (renderedThumbnailCache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = renderedThumbnailCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      const oldestValue = renderedThumbnailCache.get(oldestKey);
-      if (oldestValue?.startsWith('blob:')) {
-        URL.revokeObjectURL(oldestValue);
-      }
-      renderedThumbnailCache.delete(oldestKey);
-    }
-  }
-  renderedThumbnailCache.set(key, dataUrlOrBlobUrl);
 }
 
 async function renderPdfFirstPageDataUrl(pdfBytes: ArrayBuffer): Promise<string> {

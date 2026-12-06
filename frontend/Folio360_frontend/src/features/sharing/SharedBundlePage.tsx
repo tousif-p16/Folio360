@@ -4,8 +4,10 @@ import { ExternalLink, FileText, Lock } from 'lucide-react';
 import { PublicLayout } from '@/layouts/PublicLayout';
 import { LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
+import { resolveAvatarUrl } from '@/features/profile/profileHelpers';
 import { sharingService } from '@/services/api/sharing.service';
 import type { SharedBundle } from '@/types/api';
+import { toSafeMediaUrl } from '@/utils/urlSecurity';
 
 function formatExpiry(iso: string): string {
   const date = new Date(iso);
@@ -86,7 +88,11 @@ export const SharedBundlePage: React.FC = () => {
     setDocError(null);
     try {
       const signed = await sharingService.getSharedDocumentUrl(token, documentId, disposition);
-      window.open(signed.url, '_blank', 'noopener,noreferrer');
+      const safeSignedUrl = toSafeMediaUrl(signed.url);
+      if (!safeSignedUrl) {
+        throw new Error('Blocked unsafe document URL.');
+      }
+      window.open(safeSignedUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       setDocError(err instanceof Error ? err.message : 'Unable to open shared document.');
     } finally {
@@ -124,9 +130,9 @@ export const SharedBundlePage: React.FC = () => {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-4">
                   <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[var(--accent)] text-lg font-semibold text-[var(--accent-fg)]">
-                    {bundle.owner.avatar_url ? (
+                    {resolveAvatarUrl(bundle.owner.avatar_url) ? (
                       <img
-                        src={bundle.owner.avatar_url}
+                        src={resolveAvatarUrl(bundle.owner.avatar_url)!}
                         alt={bundle.owner.full_name}
                         className="h-full w-full object-cover"
                       />

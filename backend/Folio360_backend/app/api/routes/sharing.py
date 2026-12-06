@@ -103,6 +103,11 @@ def get_share_link(
     "/links/{link_id}",
     response_model=ShareLinkResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("sharing:update", limit=30, window_seconds=900)
+        )
+    ],
     summary="Update a private share link",
 )
 def update_share_link(
@@ -125,6 +130,11 @@ def update_share_link(
 @router.delete(
     "/links/{link_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("sharing:revoke", limit=30, window_seconds=900)
+        )
+    ],
     summary="Revoke a private share link",
 )
 def revoke_share_link(
@@ -169,6 +179,11 @@ def access_shared_bundle(
     "/analytics/portfolio",
     response_model=PortfolioAnalyticsResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("sharing:analytics", limit=60, window_seconds=900)
+        )
+    ],
     summary="Get owner-only portfolio view analytics",
 )
 def get_portfolio_analytics(

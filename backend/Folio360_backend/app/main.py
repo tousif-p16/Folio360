@@ -32,13 +32,16 @@ from app.api.routes import (
     sharing,
     skills,
 )
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, normalize_api_v1_prefix
 from app.core.exceptions import register_exception_handlers
+from app.core.http_caching import SelectiveGZipMiddleware
+from app.core.http_client import close_shared_http_client, register_http_client_owner
 from app.core.logging import setup_logging
 from app.core.oauth_middleware import OAuthSecurityResponseMiddleware
 from app.core.rate_limit import build_rate_limiter
 from app.core.security_headers import RequestBodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.services.oauth_providers import build_google_jwk_client
+from app.services.storage_service import close_cached_s3_clients, register_s3_client_owner
 from app.db.session import (
     build_engine,
     build_readiness_engine,
@@ -111,6 +114,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             settings.OAUTH_BINDING_COOKIE_NAME,
             settings.OAUTH_EXCHANGE_COOKIE_NAME,
             settings.REFRESH_COOKIE_NAME,
+            "folio360_github_connect_bind",
         ),
     )
     _reset_db_state(app)
@@ -118,10 +122,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     db_engine: Engine | None = None
     readiness_engine: Engine | None = None
     startup_completed = False
+    app_owner_id = id(app)
 
     try:
         settings.validate_runtime_requirements()
         verify_production_asgi_trust_boundary(app, settings)
+        register_http_client_owner(app_owner_id, settings)
+        register_s3_client_owner(app_owner_id, settings)
 
         if settings.DATABASE_URL is not None:
             db_engine = build_engine(settings)
@@ -164,6 +171,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                         engine_label,
                         type(dispose_exc).__name__,
                     )
+        close_shared_http_client(owner_id=app_owner_id)
+        close_cached_s3_clients(owner_id=app_owner_id)
 
 
 def create_app(settings: Settings | None = None) -> Folio360FastAPI:
@@ -204,11 +213,20 @@ def create_app(settings: Settings | None = None) -> Folio360FastAPI:
     # Centralized exception handling
     register_exception_handlers(application)
 
-    # OAuth security middleware, request-size cap, and global security headers inside CORSMiddleware
-    # (Starlette applies last-added outermost)
+    # OAuth security middleware, request-size cap, selective GZip, and global security headers
+    # inside CORSMiddleware (Starlette applies last-added outermost)
+    api_prefix = normalize_api_v1_prefix(settings.API_V1_PREFIX)
     application.add_middleware(
         RequestBodySizeLimitMiddleware,
         settings=settings,
+    )
+    application.add_middleware(
+        SelectiveGZipMiddleware,
+        minimum_size=1024,
+        excluded_path_prefixes=(
+            f"{api_prefix}/auth",
+            f"{api_prefix}/account",
+        ),
     )
     application.add_middleware(
         OAuthSecurityResponseMiddleware,

@@ -2553,12 +2553,16 @@ async function handleMockRequest(
         end_date: p.end_date ?? undefined,
         featured: p.featured,
       }));
+    const showSummary = vis.public_sections.show_summary !== false;
+    const showPhoto = vis.public_sections.show_photo !== false;
+    const showGithub = vis.public_sections.show_github !== false;
+    const showCurrentActivities = Boolean(vis.public_sections.current_activities);
     return {
       slug: prof.slug,
       full_name: prof.full_name,
-      headline: prof.headline,
-      bio: prof.bio,
-      avatar_url: prof.avatar_url,
+      headline: showSummary ? prof.headline : null,
+      bio: showSummary ? prof.bio : null,
+      avatar_url: showPhoto ? prof.avatar_url : null,
       location: vis.public_contact.show_location ? prof.location ?? undefined : undefined,
       college: vis.public_sections.education ? prof.college ?? null : null,
       department: vis.public_sections.education ? prof.department ?? null : null,
@@ -2568,11 +2572,12 @@ async function handleMockRequest(
       phone: vis.public_contact.show_phone ? prof.phone ?? undefined : undefined,
       links: {
         linkedin: prof.links.linkedin,
-        github: prof.links.github,
+        github: showGithub ? prof.links.github : null,
         website: prof.website ?? undefined,
         other: prof.links.other,
       },
       interests: prof.interests,
+      current_activities: showCurrentActivities ? (prof.current_activities ?? []) : [],
       sections: {
         education: vis.public_sections.education ? publicEducations : undefined,
         education_documents: vis.public_sections.education

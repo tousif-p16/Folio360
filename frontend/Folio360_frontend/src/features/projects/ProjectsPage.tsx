@@ -498,12 +498,16 @@ export const ProjectsPage: React.FC = () => {
                     <img
                       src={resolveProjectImageUrl(cover.url)}
                       alt={cover.alt || project.title}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   ) : (
                     <div className="relative flex h-full w-full items-end p-4">
                       <StrandCanvas
                         variant="dashboard-card"
+                        animated={false}
+                        interactive={false}
                         className="absolute inset-0 h-full w-full opacity-75"
                       />
                       <span className="relative z-10 rounded-full border border-[var(--border-medium)] bg-[var(--bg-main)]/85 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">

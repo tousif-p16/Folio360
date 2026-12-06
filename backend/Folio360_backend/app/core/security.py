@@ -103,13 +103,19 @@ def create_access_token(
     auth_version: int,
     settings: Settings,
     now: datetime | None = None,
+    auth_time: int | None = None,
 ) -> tuple[str, int]:
     """
     Mint a short-lived HS256 JWT access token with Rev10 §12.1 required claims.
 
+    `auth_time` records the immutable original authentication timestamp for the
+    session family and must be preserved across refresh rotations.
+
     Returns (encoded_jwt, expires_in_seconds).
     """
     issued_at = now or datetime.now(timezone.utc)
+    issued_at_ts = int(issued_at.timestamp())
+    resolved_auth_time = int(auth_time) if auth_time is not None else issued_at_ts
     expires_in_seconds = settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
     expires_at = issued_at + timedelta(seconds=expires_in_seconds)
 
@@ -119,7 +125,8 @@ def create_access_token(
         "type": "access",
         "iss": settings.JWT_ISSUER,
         "aud": settings.JWT_AUDIENCE,
-        "iat": int(issued_at.timestamp()),
+        "iat": issued_at_ts,
+        "auth_time": resolved_auth_time,
         "exp": int(expires_at.timestamp()),
         "jti": str(uuid.uuid4()),
     }

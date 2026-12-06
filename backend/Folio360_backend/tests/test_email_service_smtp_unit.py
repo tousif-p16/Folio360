@@ -1,15 +1,23 @@
 """Focused unit tests for SMTP email service migration (Stage 3A/3B)."""
 
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 import smtplib
+from types import SimpleNamespace
+import uuid
 
 import pytest
 
 from app.core.config import Settings
+from app.core.exceptions import AppException
+from app.services import account_service
 from app.services.email_service import (
+    EmailSendResult,
+    build_email_change_confirm_url,
     build_password_reset_url,
     build_verification_url,
     send_email,
+    send_email_change_verification_email,
     send_password_reset_email,
     send_verification_email,
 )
@@ -194,3 +202,216 @@ def test_send_email_handles_smtp_exception_without_leaking(
     assert "super-secret-app-password" not in joined
     assert "secret-verify-token" not in joined
     assert "user@example.com" not in joined
+
+
+def test_send_email_marks_refused_recipients_as_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-empty refused dict returned by smtplib.send_message must report sent=False."""
+
+    class RefusingSMTP:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> "RefusingSMTP":
+            return self
+
+        def __exit__(self, *_args: object) -> bool:
+            return False
+
+        def ehlo(self) -> tuple[int, bytes]:
+            return (250, b"ok")
+
+        def starttls(self, context: object = None) -> tuple[int, bytes]:
+            return (220, b"ready")
+
+        def login(self, _user: str, _password: str) -> tuple[int, bytes]:
+            return (235, b"ok")
+
+        def send_message(self, _msg: EmailMessage) -> dict[str, tuple[int, bytes]]:
+            return {"bad@example.com": (550, b"5.1.1 User unknown")}
+
+    monkeypatch.setattr(smtplib, "SMTP", RefusingSMTP)
+    settings = _smtp_settings(
+        SMTP_USER="folio360.mailer@gmail.com",
+        SMTP_PASSWORD="app-password",
+    )
+
+    res = send_email_change_verification_email(
+        to_email="bad@example.com",
+        raw_token="raw-change-token",
+        settings=settings,
+    )
+    assert res.sent is False
+    assert res.error_type == "SMTPRecipientsRefused"
+
+
+def test_request_email_change_fails_and_revokes_token_when_smtp_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """request_email_change must not report success when SMTP submission fails."""
+    user = SimpleNamespace(
+        id=uuid.uuid4(),
+        email="old@example.com",
+        is_active=True,
+        auth_version=1,
+        password_hash=None,
+    )
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+
+    class _FakeDb:
+        def __init__(self) -> None:
+            self.added: list[object] = []
+            self.executed: list[object] = []
+            self.commits = 0
+
+        def execute(self, stmt: object) -> object:
+            self.executed.append(stmt)
+            if len(self.executed) == 1:
+                return SimpleNamespace(scalar_one_or_none=lambda: user)
+            return SimpleNamespace(
+                scalar_one_or_none=lambda: None,
+                scalars=lambda: SimpleNamespace(all=lambda: []),
+            )
+
+        def add(self, obj: object) -> None:
+            self.added.append(obj)
+
+        def commit(self) -> None:
+            self.commits += 1
+
+        def rollback(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        account_service,
+        "send_email_change_verification_email",
+        lambda **_kwargs: EmailSendResult(sent=False, error_type="SMTPAuthenticationError"),
+    )
+
+    db = _FakeDb()
+    with pytest.raises(AppException) as exc_info:
+        account_service.request_email_change(
+            db,  # type: ignore[arg-type]
+            user_id=user.id,
+            expected_auth_version=1,
+            auth_time=now_ts,
+            new_email="new@example.com",
+            current_password=None,
+            ip_address="127.0.0.1",
+            user_agent="pytest",
+            settings=_smtp_settings(),
+        )
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.error_code == "EMAIL_DELIVERY_FAILED"
+    # Old login email remains unchanged and a second commit revoked the failed token
+    assert user.email == "old@example.com"
+    assert db.commits == 2
+
+
+def test_request_email_change_succeeds_when_smtp_accepts_and_confirm_enforces_expiry_and_single_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Successful SMTP acceptance keeps old email until confirmation; expired/consumed tokens fail."""
+    user = SimpleNamespace(
+        id=uuid.uuid4(),
+        email="old@example.com",
+        is_active=True,
+        auth_version=1,
+        password_hash=None,
+    )
+    now = datetime.now(timezone.utc)
+    captured: list[tuple[str, str]] = []
+
+    class _FakeDb:
+        def __init__(self) -> None:
+            self.executed: list[object] = []
+
+        def execute(self, stmt: object) -> object:
+            self.executed.append(stmt)
+            if len(self.executed) == 1:
+                return SimpleNamespace(scalar_one_or_none=lambda: user)
+            return SimpleNamespace(
+                scalar_one_or_none=lambda: None,
+                scalars=lambda: SimpleNamespace(all=lambda: []),
+            )
+
+        def add(self, _obj: object) -> None:
+            pass
+
+        def commit(self) -> None:
+            pass
+
+        def rollback(self) -> None:
+            pass
+
+    def _fake_send(*, to_email: str, raw_token: str, settings: Settings) -> EmailSendResult:
+        url = build_email_change_confirm_url(settings.FRONTEND_BASE_URL, raw_token)
+        captured.append((to_email, url))
+        return EmailSendResult(sent=True, provider_message_id="<accepted@gmail.com>")
+
+    monkeypatch.setattr(account_service, "send_email_change_verification_email", _fake_send)
+
+    msg, pending = account_service.request_email_change(
+        _FakeDb(),  # type: ignore[arg-type]
+        user_id=user.id,
+        expected_auth_version=1,
+        auth_time=int(now.timestamp()),
+        new_email="new@example.com",
+        current_password=None,
+        ip_address="127.0.0.1",
+        user_agent="pytest",
+        settings=_smtp_settings(),
+    )
+    assert pending == "new@example.com"
+    assert "Confirmation email sent" in msg
+    assert user.email == "old@example.com"
+    assert len(captured) == 1
+    assert captured[0][0] == "new@example.com"
+    assert captured[0][1].startswith("http://localhost:5173/workspace/settings?email_change_token=")
+
+    # Expired and already-consumed tokens are rejected by confirm_email_change
+    for bad_token in (
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            new_email="new@example.com",
+            consumed_at=None,
+            revoked_at=None,
+            expires_at=now - timedelta(minutes=1),
+        ),
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            new_email="new@example.com",
+            consumed_at=now - timedelta(minutes=1),
+            revoked_at=None,
+            expires_at=now + timedelta(hours=23),
+        ),
+    ):
+        class _ConfirmDb:
+            def __init__(self, tok: SimpleNamespace) -> None:
+                self.tok = tok
+                self.step = 0
+
+            def execute(self, _stmt: object) -> object:
+                self.step += 1
+                if self.step == 1:
+                    return SimpleNamespace(scalar_one_or_none=lambda: self.tok)
+                if self.step == 2:
+                    return SimpleNamespace(scalar_one_or_none=lambda: user)
+                return SimpleNamespace(scalar_one_or_none=lambda: self.tok)
+
+            def rollback(self) -> None:
+                pass
+
+        with pytest.raises(AppException) as err:
+            account_service.confirm_email_change(
+                _ConfirmDb(bad_token),  # type: ignore[arg-type]
+                raw_token="some-token",
+                ip_address="127.0.0.1",
+                user_agent="pytest",
+            )
+        assert err.value.status_code == 400
+        assert user.email == "old@example.com"

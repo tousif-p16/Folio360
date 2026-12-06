@@ -10,6 +10,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
+from app.core.http_client import get_shared_http_client
 from app.models.skill import Skill
 from app.schemas.skill import GapAnalysisResponse
 from app.services.ai_analyzer_provider import (
@@ -102,7 +103,7 @@ def analyze_skill_gaps(
             ],
         )
 
-    if active_settings.AI_ANALYZER_PROVIDER == "none" and active_settings.AI_ANALYZER_API_KEY is None:
+    if active_settings.AI_ANALYZER_PROVIDER == "none" or active_settings.AI_ANALYZER_API_KEY is None:
         raise AIAnalyzerConfigError("AI skill analyzer provider is not configured")
 
     if active_settings.AI_ANALYZER_API_KEY is None:
@@ -142,21 +143,14 @@ def analyze_skill_gaps(
         "x-goog-api-key": api_key,
     }
 
+    http_client = client if client is not None else get_shared_http_client(active_settings)
     try:
-        if client is not None:
-            response = client.post(
-                endpoint,
-                headers=headers,
-                json=request_body,
-                timeout=active_settings.AI_ANALYZER_TIMEOUT_SECONDS,
-            )
-        else:
-            with httpx.Client(timeout=active_settings.AI_ANALYZER_TIMEOUT_SECONDS) as http_client:
-                response = http_client.post(
-                    endpoint,
-                    headers=headers,
-                    json=request_body,
-                )
+        response = http_client.post(
+            endpoint,
+            headers=headers,
+            json=request_body,
+            timeout=active_settings.AI_ANALYZER_TIMEOUT_SECONDS,
+        )
     except httpx.TimeoutException as exc:
         raise AIProviderTimeoutError("AI provider request timed out") from exc
     except httpx.HTTPError as exc:

@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.http_client import get_shared_http_client
 from app.models.user import User
 from app.schemas.resume import (
     ContextOptionItem,
@@ -139,13 +140,15 @@ def _call_gemini_json(
     }
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
+    http_client = client if client is not None else get_shared_http_client(settings)
     try:
         for attempt in range(2):
-            if client is not None:
-                resp = client.post(endpoint, headers=headers, json=request_body, timeout=timeout_seconds)
-            else:
-                with httpx.Client(timeout=timeout_seconds) as http_client:
-                    resp = http_client.post(endpoint, headers=headers, json=request_body)
+            resp = http_client.post(
+                endpoint,
+                headers=headers,
+                json=request_body,
+                timeout=timeout_seconds,
+            )
             if resp.status_code != 503 or attempt == 1:
                 break
             import time
@@ -756,6 +759,11 @@ def _deterministic_assist(
     )
 
 
+_CONTEXT_REQUIRED_ASSIST_ACTIONS: frozenset[str] = frozenset(
+    {"generate_summary", "suggest_skills"}
+)
+
+
 def assist_resume_section(
     payload: ResumeAiAssistRequest,
     *,
@@ -766,14 +774,12 @@ def assist_resume_section(
 ) -> ResumeAiAssistResponse:
     """Provide grounded AI assistance for a resume section using Gemini or mock mode."""
     active_settings = settings or get_settings()
-    ctx = gather_user_resume_context(db, user=user) if (db is not None and user is not None) else None
+    is_mock = active_settings.AI_ANALYZER_PROVIDER == "mock"
+    if is_mock and active_settings.ENVIRONMENT in {"production", "staging"}:
+        raise RuntimeError("Mock AI provider is forbidden in production/staging.")
 
-    if active_settings.AI_ANALYZER_PROVIDER == "mock":
-        if active_settings.ENVIRONMENT in {"production", "staging"}:
-            raise RuntimeError("Mock AI provider is forbidden in production/staging.")
-        return _deterministic_assist(payload, ctx=ctx)
-
-    if payload.action == "analyze_project" and len(payload.text.strip().split()) < 6:
+    # Cheap short-input check BEFORE loading expensive multi-table portfolio context
+    if not is_mock and payload.action == "analyze_project" and len(payload.text.strip().split()) < 6:
         return ResumeAiAssistResponse(
             action=payload.action,
             suggested_text=payload.text.strip() or None,
@@ -783,6 +789,16 @@ def assist_resume_section(
             guidance_notes=["Insufficient project details provided; waiting for your input instead of inventing features."],
             disclaimer=_AI_DISCLAIMER,
         )
+
+    needs_context = payload.action in _CONTEXT_REQUIRED_ASSIST_ACTIONS
+    ctx = (
+        gather_user_resume_context(db, user=user)
+        if (needs_context and db is not None and user is not None)
+        else None
+    )
+
+    if is_mock:
+        return _deterministic_assist(payload, ctx=ctx)
 
     profile_ctx = (
         {

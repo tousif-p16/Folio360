@@ -194,6 +194,7 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = Field(default=5, ge=1, le=50)
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100)
     DB_POOL_TIMEOUT: int = Field(default=30, ge=1, le=120)
+    DB_POOL_RECYCLE_SECONDS: int = Field(default=1800, ge=60, le=86400)
     DB_CONNECT_TIMEOUT: int = Field(default=5, ge=1, le=30)
     DB_READINESS_MAX_CONCURRENCY: int = Field(default=2, ge=1, le=10)
     DB_READINESS_CONNECT_TIMEOUT: int = Field(default=3, ge=1, le=4)
@@ -257,6 +258,9 @@ class Settings(BaseSettings):
     OAUTH_ALLOWED_MOBILE_REDIRECT_URIS: list[str] = [DEFAULT_MOBILE_OAUTH_REDIRECT_URI]
     OAUTH_STATE_EXPIRE_MINUTES: int = Field(default=10, ge=1, le=30)
     OAUTH_HTTP_TIMEOUT_SECONDS: float = Field(default=5.0, ge=1.0, le=15.0)
+    HTTP_POOL_MAX_CONNECTIONS: int = Field(default=50, ge=1, le=500)
+    HTTP_POOL_MAX_KEEPALIVE_CONNECTIONS: int = Field(default=20, ge=0, le=500)
+    HTTP_POOL_KEEPALIVE_EXPIRY_SECONDS: float = Field(default=30.0, gt=0.0, le=300.0)
     GITHUB_EMAILS_PER_PAGE: int = Field(default=100, ge=1, le=100)
     GITHUB_EMAILS_MAX_PAGES: int = Field(default=10, ge=1, le=20)
     # Phase 3: Projects Portfolio & Separate GitHub Integration
@@ -285,6 +289,9 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY_ID: SecretStr | None = None
     S3_SECRET_ACCESS_KEY: SecretStr | None = None
     S3_FORCE_PATH_STYLE: bool = False
+    S3_MAX_POOL_CONNECTIONS: int = Field(default=50, ge=1, le=500)
+    S3_CONNECT_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0.0, le=60.0)
+    S3_READ_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0.0, le=300.0)
 
     # Phase 2 Stage 5: File Validation, Quarantine & Malware Scanning
     DOCUMENT_QUARANTINE_NAMESPACE: str = "quarantine"

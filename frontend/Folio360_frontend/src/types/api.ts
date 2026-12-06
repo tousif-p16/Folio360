@@ -292,6 +292,7 @@ export interface PublicSettings {
     show_photo?: boolean;
     show_summary?: boolean;
     show_github?: boolean;
+    current_activities?: boolean;
   };
   public_contact: {
     show_email: boolean;
@@ -1244,6 +1245,7 @@ export interface PublicProfileCard {
 
 export interface PublicProfile {
   slug: string;
+  is_owner?: boolean;
   full_name: string;
   headline: string | null;
   bio: string | null;
@@ -1262,6 +1264,7 @@ export interface PublicProfile {
     other: ProfileLinkItem[];
   };
   interests: string[];
+  current_activities?: CurrentActivityItem[];
   sections: {
     education?: {
       institution: string;

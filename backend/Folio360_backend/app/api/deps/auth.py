@@ -176,11 +176,12 @@ def _extract_bearer_token(request: Request) -> str:
 
 @dataclass(frozen=True)
 class AuthenticatedUser:
-    """Authenticated user paired with the original decoded JWT auth_version and iat claims."""
+    """Authenticated user paired with decoded JWT auth_version, iat, and immutable auth_time."""
 
     user: User
     token_ver: int
     token_iat: int = 0
+    auth_time: int = 0
 
 
 def get_current_auth_context(
@@ -216,10 +217,18 @@ def get_current_auth_context(
             public_message="Account is inactive.",
         )
 
+    iat_val = int(_payload.get("iat") or 0)
+    raw_auth_time = _payload.get("auth_time")
+    auth_time_val = (
+        int(raw_auth_time)
+        if isinstance(raw_auth_time, (int, float)) and not isinstance(raw_auth_time, bool) and raw_auth_time > 0
+        else 0
+    )
     return AuthenticatedUser(
         user=user,
         token_ver=token_ver,
-        token_iat=int(_payload.get("iat") or 0),
+        token_iat=iat_val,
+        auth_time=auth_time_val,
     )
 
 

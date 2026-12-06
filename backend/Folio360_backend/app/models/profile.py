@@ -125,6 +125,19 @@ class UserProfile(Base, TimestampMixin):
             ")",
             name="completion_consistency",
         ),
+        Index(
+            "ix_user_profiles_explore_discoverable",
+            text("updated_at DESC"),
+            text("id DESC"),
+            postgresql_include=["user_id"],
+            postgresql_where=text(
+                "profile_completed IS TRUE "
+                "AND slug IS NOT NULL "
+                "AND ((visibility_settings -> 'public_enabled') IS NULL "
+                "OR (visibility_settings ->> 'public_enabled') = 'true') "
+                "AND (visibility_settings ->> 'discoverable') = 'true'"
+            ),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

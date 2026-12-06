@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import (
@@ -50,7 +50,9 @@ def to_project_image_response(
 
 def to_project_response(record: Project, *, settings: Settings) -> ProjectResponse:
     """Serialize a Project ORM record to ProjectResponse."""
-    is_public = record.visibility == "public"
+    # Owner endpoints always issue short-lived signed image URLs so the owner can
+    # preview their own project images even when public_enabled or public_sections.projects is off.
+    is_public = False
     github_import = (
         ProjectGitHubImportMeta(
             repo_full_name=record.github_repo_full_name,
@@ -245,7 +247,7 @@ def upload_my_project_image(
     )
     return to_project_image_response(
         image,
-        is_public_project=project.visibility == "public",
+        is_public_project=False,
         settings=settings,
     )
 
@@ -282,7 +284,7 @@ def update_my_project_image(
     )
     return to_project_image_response(
         image,
-        is_public_project=project.visibility == "public",
+        is_public_project=False,
         settings=settings,
     )
 
@@ -324,24 +326,31 @@ def delete_my_project_image(
 def serve_project_image_content(
     project_id: uuid.UUID,
     image_id: uuid.UUID,
+    request: Request,
     token: str | None = Query(default=None, max_length=256),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_current_settings),
 ) -> Response:
     """Stream project cover image bytes."""
-    image, content, is_public = project_service.get_project_image_content(
+    image, content, is_public, etag = project_service.get_project_image_content(
         db,
         project_id=project_id,
         image_id=image_id,
         token=token,
+        if_none_match=request.headers.get("if-none-match"),
         settings=settings,
     )
     cache_control = "public, max-age=300" if is_public else "private, no-store"
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": cache_control,
+    }
+    if etag is not None:
+        headers["ETag"] = etag
+    if content is None:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(
         content=content,
         media_type=image.mime_type,
-        headers={
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": cache_control,
-        },
+        headers=headers,
     )

@@ -22,6 +22,7 @@ from app.models.profile import UserProfile
 from app.models.refresh_session import RefreshSession
 from app.models.skill import Skill
 from app.models.user import User
+from app.services.email_service import EmailSendResult
 
 pytestmark = pytest.mark.db
 
@@ -303,9 +304,15 @@ def test_email_change_flow_validation_verification_and_expiry(
         session.commit()
 
     captured_tokens: list[str] = []
+
+    def _mock_send_email_change(*, to_email: str, raw_token: str, settings: Settings) -> EmailSendResult:
+        del to_email, settings
+        captured_tokens.append(raw_token)
+        return EmailSendResult(sent=True, provider_message_id="<test@folio360.local>")
+
     monkeypatch.setattr(
         "app.services.account_service.send_email_change_verification_email",
-        lambda *, to_email, raw_token, settings: captured_tokens.append(raw_token),
+        _mock_send_email_change,
     )
 
     headers_a = _auth_headers(user_a, settings)
@@ -454,10 +461,11 @@ def test_email_change_concurrent_claims_race_safety(
     sent_recipients: list[str] = []
     send_lock = threading.Lock()
 
-    def _capture_email(*, to_email: str, raw_token: str, settings: Settings) -> None:
+    def _capture_email(*, to_email: str, raw_token: str, settings: Settings) -> EmailSendResult:
         del raw_token, settings
         with send_lock:
             sent_recipients.append(to_email)
+        return EmailSendResult(sent=True, provider_message_id="<test@folio360.local>")
 
     monkeypatch.setattr(
         "app.services.account_service.send_email_change_verification_email",

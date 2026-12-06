@@ -286,6 +286,7 @@ def create_session_and_mint_tokens(
         auth_version=auth_version,
         settings=settings,
         now=now,
+        auth_time=int(now.timestamp()),
     )
     refresh_expires_in = max(1, int((expires_at - now).total_seconds()))
     return user, access_token, expires_in, raw_refresh_token, refresh_expires_in
@@ -794,6 +795,16 @@ def refresh_session_token(
     db.add(child_session)
     db.flush()
 
+    root_created_at = db.execute(
+        select(func.min(RefreshSession.created_at)).where(
+            RefreshSession.family_id == session_row.family_id
+        )
+    ).scalar_one_or_none()
+    family_auth_dt = root_created_at or session_row.created_at or now
+    if family_auth_dt.tzinfo is None:
+        family_auth_dt = family_auth_dt.replace(tzinfo=timezone.utc)
+    family_auth_time = int(family_auth_dt.timestamp())
+
     session_row.revoked_at = now
     session_row.revoke_reason = "rotated"
     session_row.replaced_by_session_id = child_session.id
@@ -805,6 +816,7 @@ def refresh_session_token(
         auth_version=user.auth_version,
         settings=settings,
         now=now,
+        auth_time=family_auth_time,
     )
     refresh_expires_in = max(1, int((new_expires_at - now).total_seconds()))
     return user, access_token, expires_in, new_raw_token, refresh_expires_in

@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import logging
 import math
 from typing import Any
@@ -10,21 +12,30 @@ import uuid
 
 from fastapi import status
 import httpx
+import jwt
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, normalize_api_v1_prefix
+from app.core.http_client import get_shared_http_client
 from app.core.exceptions import AppException, ValidationAppError
 from app.core.security import (
     PKCEDecryptionError,
+    _require_jwt_secret,
+    _resolve_github_token_keys,
+    compute_pkce_s256_challenge,
     decrypt_github_access_token,
+    decrypt_pkce_verifier,
     encrypt_github_access_token,
+    encrypt_pkce_verifier,
     generate_opaque_token,
+    generate_pkce_verifier,
     hash_opaque_token,
 )
 from app.models.github import GitHubConnection, GitHubOAuthState
 from app.models.project import Project
+from app.models.user import User
 from app.services.project_service import _load_owned_project
 
 logger = logging.getLogger("folio360.github.service")
@@ -33,6 +44,111 @@ GITHUB_OAUTH_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 GITHUB_OAUTH_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_API_BASE_URL = "https://api.github.com"
 GITHUB_API_VERSION = "2022-11-28"
+GITHUB_PORTFOLIO_BIND_COOKIE_NAME = "folio360_github_connect_bind"
+GITHUB_PORTFOLIO_BIND_JWT_TYP = "github_connect_bind"
+GITHUB_PORTFOLIO_PKCE_PROVIDER = "github"
+
+
+def get_github_connect_cookie_path(settings: Settings) -> str:
+    """Return the narrow cookie path scoped to the GitHub portfolio callback route."""
+    prefix = normalize_api_v1_prefix(settings.API_V1_PREFIX)
+    return f"{prefix}/github/callback"
+
+
+def get_github_connect_bind_cookie_name(raw_state: str | None) -> str:
+    """Return a distinct binding cookie name scoped to a specific OAuth state value."""
+    cleaned = (raw_state or "").strip()
+    if not cleaned:
+        return GITHUB_PORTFOLIO_BIND_COOKIE_NAME
+    return f"{GITHUB_PORTFOLIO_BIND_COOKIE_NAME}_{hash_opaque_token(cleaned)[:16]}"
+
+
+def get_github_connect_bind_cookie_name_from_url(authorization_url: str) -> str:
+    """Extract the OAuth state query parameter from authorization_url and derive its cookie name."""
+    from urllib.parse import parse_qs, urlsplit
+
+    state_vals = parse_qs(urlsplit(authorization_url).query).get("state")
+    return get_github_connect_bind_cookie_name(state_vals[0] if state_vals else None)
+
+
+def _github_bind_signing_key(settings: Settings) -> bytes:
+    """Derive a domain-separated HS256 signing key for GitHub portfolio binding cookies."""
+    secret = _require_jwt_secret(settings)
+    return hashlib.sha256(f"{secret}:{GITHUB_PORTFOLIO_BIND_JWT_TYP}".encode("utf-8")).digest()
+
+
+def _create_github_bind_cookie(
+    *,
+    user_id: uuid.UUID,
+    state_hash: str,
+    code_verifier: str,
+    now: datetime,
+    expires_at: datetime,
+    settings: Settings,
+) -> str:
+    """Create an HS256-signed browser binding cookie carrying AES-GCM encrypted PKCE verifier."""
+    primary_key, _ = _resolve_github_token_keys(settings)
+    pkce_ct = encrypt_pkce_verifier(
+        code_verifier,
+        key=primary_key,
+        provider=GITHUB_PORTFOLIO_PKCE_PROVIDER,
+        state_hash=state_hash,
+    )
+    payload = {
+        "typ": GITHUB_PORTFOLIO_BIND_JWT_TYP,
+        "sub": str(user_id),
+        "state_hash": state_hash,
+        "pkce_ct": pkce_ct,
+        "iss": settings.JWT_ISSUER,
+        "aud": settings.JWT_AUDIENCE,
+        "iat": int(now.timestamp()),
+        "exp": int(expires_at.timestamp()),
+    }
+    return jwt.encode(payload, _github_bind_signing_key(settings), algorithm="HS256")
+
+
+def _verify_github_bind_cookie(
+    raw_cookie: str | None,
+    *,
+    expected_user_id: uuid.UUID,
+    expected_state_hash: str,
+    settings: Settings,
+) -> str | None:
+    """Validate browser binding cookie against state & user and return decrypted PKCE verifier."""
+    if not raw_cookie or not raw_cookie.strip():
+        return None
+    try:
+        payload = jwt.decode(
+            raw_cookie.strip(),
+            _github_bind_signing_key(settings),
+            algorithms=["HS256"],
+            issuer=settings.JWT_ISSUER,
+            audience=settings.JWT_AUDIENCE,
+            options={"require": ["typ", "sub", "state_hash", "pkce_ct", "iat", "exp", "iss", "aud"]},
+        )
+    except jwt.PyJWTError:
+        return None
+
+    if payload.get("typ") != GITHUB_PORTFOLIO_BIND_JWT_TYP:
+        return None
+    sub = str(payload.get("sub") or "")
+    cookie_state_hash = str(payload.get("state_hash") or "")
+    pkce_ct = str(payload.get("pkce_ct") or "")
+    if not hmac.compare_digest(sub, str(expected_user_id)):
+        return None
+    if not hmac.compare_digest(cookie_state_hash, expected_state_hash):
+        return None
+    try:
+        primary_key, previous_key = _resolve_github_token_keys(settings)
+        return decrypt_pkce_verifier(
+            pkce_ct,
+            primary_key=primary_key,
+            previous_key=previous_key,
+            provider=GITHUB_PORTFOLIO_PKCE_PROVIDER,
+            state_hash=expected_state_hash,
+        )
+    except (PKCEDecryptionError, ValueError):
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,24 +245,27 @@ def _github_headers(access_token: str | None = None) -> dict[str, str]:
 def _exchange_github_code(
     *,
     code: str,
+    code_verifier: str,
     client_id: str,
     client_secret: str,
     redirect_uri: str,
     settings: Settings,
 ) -> tuple[str, str | None]:
-    """Exchange a GitHub authorization code for an OAuth access token."""
+    """Exchange a GitHub authorization code + PKCE verifier for an OAuth access token."""
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.post(
-                GITHUB_OAUTH_TOKEN_URL,
-                headers={"Accept": "application/json"},
-                data={
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "code": code,
-                    "redirect_uri": redirect_uri,
-                },
-            )
+        client = get_shared_http_client(settings)
+        resp = client.post(
+            GITHUB_OAUTH_TOKEN_URL,
+            headers={"Accept": "application/json"},
+            data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "code": code,
+                "code_verifier": code_verifier,
+                "redirect_uri": redirect_uri,
+            },
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
     except httpx.HTTPError as exc:
         logger.warning("GitHub token exchange failed: %s", type(exc).__name__)
         raise AppException(
@@ -163,7 +282,22 @@ def _exchange_github_code(
             public_message="GitHub rejected the authorization exchange.",
             error_code="GITHUB_TOKEN_ERROR",
         )
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        raise AppException(
+            message="GitHub token endpoint returned non-JSON payload",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            public_message="GitHub returned an invalid token response.",
+            error_code="GITHUB_TOKEN_ERROR",
+        ) from None
+    if not isinstance(data, dict):
+        raise AppException(
+            message="GitHub token endpoint returned non-object payload",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            public_message="GitHub returned an invalid token response.",
+            error_code="GITHUB_TOKEN_ERROR",
+        )
     access_token = str(data.get("access_token") or "").strip()
     if not access_token:
         raise AppException(
@@ -183,11 +317,12 @@ def _fetch_github_user(
 ) -> tuple[str, str, str | None]:
     """Fetch authenticated GitHub user ID, login username, and avatar URL."""
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.get(
-                f"{GITHUB_API_BASE_URL}/user",
-                headers=_github_headers(access_token),
-            )
+        client = get_shared_http_client(settings)
+        resp = client.get(
+            f"{GITHUB_API_BASE_URL}/user",
+            headers=_github_headers(access_token),
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
     except httpx.HTTPError as exc:
         logger.warning("GitHub user profile request failed: %s", type(exc).__name__)
         raise AppException(
@@ -204,7 +339,22 @@ def _fetch_github_user(
             public_message="Unable to read your GitHub profile.",
             error_code="GITHUB_API_ERROR",
         )
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        raise AppException(
+            message="GitHub /user endpoint returned non-JSON payload",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            public_message="GitHub returned an invalid user profile response.",
+            error_code="GITHUB_API_ERROR",
+        ) from None
+    if not isinstance(data, dict):
+        raise AppException(
+            message="GitHub /user endpoint returned non-object payload",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            public_message="GitHub returned an invalid user profile response.",
+            error_code="GITHUB_API_ERROR",
+        )
     gh_id = str(data.get("id") or "").strip()
     login = str(data.get("login") or "").strip()
     avatar = str(data.get("avatar_url") or "").strip() or None
@@ -255,17 +405,18 @@ def _fetch_github_repos(
 ) -> list[GitHubRepoSnapshot]:
     """Fetch accessible repositories for the connected GitHub account."""
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.get(
-                f"{GITHUB_API_BASE_URL}/user/repos",
-                headers=_github_headers(access_token),
-                params={
-                    "sort": "updated",
-                    "direction": "desc",
-                    "per_page": 100,
-                    "affiliation": "owner,collaborator,organization_member",
-                },
-            )
+        client = get_shared_http_client(settings)
+        resp = client.get(
+            f"{GITHUB_API_BASE_URL}/user/repos",
+            headers=_github_headers(access_token),
+            params={
+                "sort": "updated",
+                "direction": "desc",
+                "per_page": 100,
+                "affiliation": "owner,collaborator,organization_member",
+            },
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
     except httpx.HTTPError as exc:
         logger.warning("GitHub repositories request failed: %s", type(exc).__name__)
         raise AppException(
@@ -309,36 +460,38 @@ def _fetch_github_repo_details(
         return None
     encoded_full_name = f"{quote(owner, safe='')}/{quote(repo, safe='')}"
     try:
-        with httpx.Client(timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS) as client:
-            repo_resp = client.get(
-                f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}",
-                headers=_github_headers(access_token),
+        client = get_shared_http_client(settings)
+        repo_resp = client.get(
+            f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}",
+            headers=_github_headers(access_token),
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
+        if repo_resp.status_code == 401:
+            raise AppException(
+                message="GitHub access token rejected",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                public_message="Your GitHub authorization has expired. Please reconnect GitHub.",
+                error_code="GITHUB_TOKEN_EXPIRED",
             )
-            if repo_resp.status_code == 401:
-                raise AppException(
-                    message="GitHub access token rejected",
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    public_message="Your GitHub authorization has expired. Please reconnect GitHub.",
-                    error_code="GITHUB_TOKEN_EXPIRED",
-                )
-            if repo_resp.status_code in {403, 404}:
-                return None
-            if repo_resp.status_code != 200:
-                return None
-            repo_json = repo_resp.json()
+        if repo_resp.status_code in {403, 404}:
+            return None
+        if repo_resp.status_code != 200:
+            return None
+        repo_json = repo_resp.json()
 
-            languages: dict[str, int] = {}
-            lang_resp = client.get(
-                f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}/languages",
-                headers=_github_headers(access_token),
-            )
-            if lang_resp.status_code == 200 and isinstance(lang_resp.json(), dict):
-                languages = {
-                    str(k): int(v)
-                    for k, v in lang_resp.json().items()
-                    if isinstance(v, (int, float))
-                }
-            return _parse_github_repo(repo_json, languages=languages or None)
+        languages: dict[str, int] = {}
+        lang_resp = client.get(
+            f"{GITHUB_API_BASE_URL}/repos/{encoded_full_name}/languages",
+            headers=_github_headers(access_token),
+            timeout=settings.OAUTH_HTTP_TIMEOUT_SECONDS,
+        )
+        if lang_resp.status_code == 200 and isinstance(lang_resp.json(), dict):
+            languages = {
+                str(k): int(v)
+                for k, v in lang_resp.json().items()
+                if isinstance(v, (int, float))
+            }
+        return _parse_github_repo(repo_json, languages=languages or None)
     except httpx.HTTPError:
         return None
 
@@ -349,18 +502,31 @@ def start_github_connect(
     user_id: uuid.UUID,
     redirect_uri: str | None,
     settings: Settings,
-) -> str:
-    """Create single-use GitHub connect state and return the GitHub authorization URL."""
+) -> tuple[str, str]:
+    """Create single-use GitHub connect state + PKCE challenge and return (auth_url, bind_cookie)."""
     client_id, _ = _ensure_github_configured(settings)
     safe_redirect = _resolve_safe_frontend_redirect(redirect_uri, settings=settings)
 
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=settings.OAUTH_STATE_EXPIRE_MINUTES)
     raw_state = generate_opaque_token()
+    state_hash = hash_opaque_token(raw_state)
+    code_verifier = generate_pkce_verifier()
+    code_challenge = compute_pkce_s256_challenge(code_verifier)
+    bind_cookie = _create_github_bind_cookie(
+        user_id=user_id,
+        state_hash=state_hash,
+        code_verifier=code_verifier,
+        now=now,
+        expires_at=expires_at,
+        settings=settings,
+    )
+
     state_row = GitHubOAuthState(
         user_id=user_id,
-        state_hash=hash_opaque_token(raw_state),
+        state_hash=state_hash,
         redirect_uri=safe_redirect,
-        expires_at=datetime.now(timezone.utc)
-        + timedelta(minutes=settings.OAUTH_STATE_EXPIRE_MINUTES),
+        expires_at=expires_at,
     )
     db.add(state_row)
     db.commit()
@@ -371,10 +537,12 @@ def start_github_connect(
             "redirect_uri": _get_callback_url(settings),
             "scope": settings.GITHUB_PORTFOLIO_SCOPE,
             "state": raw_state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
             "allow_signup": "true",
         }
     )
-    return f"{GITHUB_OAUTH_AUTHORIZE_URL}?{query}"
+    return f"{GITHUB_OAUTH_AUTHORIZE_URL}?{query}", bind_cookie
 
 
 def handle_github_callback(
@@ -383,9 +551,10 @@ def handle_github_callback(
     code: str | None,
     state: str | None,
     error: str | None,
+    bind_cookie: str | None = None,
     settings: Settings,
 ) -> str:
-    """Consume GitHub connect OAuth state, encrypt token, upsert GitHubConnection, and return redirect."""
+    """Consume GitHub connect OAuth state, verify browser binding & PKCE, store encrypted token, and redirect."""
     default_redirect = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/workspace/projects"
     if not state or not state.strip():
         return _append_query_params(default_redirect, {"github": "error", "reason": "invalid_state"})
@@ -395,6 +564,7 @@ def handle_github_callback(
         select(GitHubOAuthState)
         .where(GitHubOAuthState.state_hash == state_hash)
         .with_for_update()
+        .execution_options(populate_existing=True)
     ).scalar_one_or_none()
     if state_row is None:
         db.rollback()
@@ -407,8 +577,25 @@ def handle_github_callback(
         return _append_query_params(target_redirect, {"github": "error", "reason": "expired_state"})
 
     user_id = state_row.user_id
+    code_verifier = _verify_github_bind_cookie(
+        bind_cookie,
+        expected_user_id=user_id,
+        expected_state_hash=state_hash,
+        settings=settings,
+    )
     state_row.consumed_at = now
     db.commit()
+
+    if code_verifier is None:
+        return _append_query_params(target_redirect, {"github": "error", "reason": "invalid_session"})
+
+    owner_row = db.execute(
+        select(User.is_active, User.is_email_verified).where(User.id == user_id)
+    ).one_or_none()
+    # Close DB transaction before performing outbound GitHub HTTP calls
+    db.rollback()
+    if owner_row is None or not owner_row[0] or not owner_row[1]:
+        return _append_query_params(target_redirect, {"github": "error", "reason": "account_inactive"})
 
     if error and error.strip():
         allowed_reasons = {
@@ -431,6 +618,7 @@ def handle_github_callback(
         client_id, client_secret = _ensure_github_configured(settings)
         access_token, scope = _exchange_github_code(
             code=code.strip(),
+            code_verifier=code_verifier,
             client_id=client_id,
             client_secret=client_secret,
             redirect_uri=_get_callback_url(settings),
@@ -448,6 +636,16 @@ def handle_github_callback(
     except AppException as exc:
         reason = (exc.error_code or "github_error").lower()
         return _append_query_params(target_redirect, {"github": "error", "reason": reason})
+
+    locked_user = db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if locked_user is None or not locked_user.is_active or not locked_user.is_email_verified:
+        db.rollback()
+        return _append_query_params(target_redirect, {"github": "error", "reason": "account_inactive"})
 
     existing = db.execute(
         select(GitHubConnection).where(GitHubConnection.user_id == user_id)

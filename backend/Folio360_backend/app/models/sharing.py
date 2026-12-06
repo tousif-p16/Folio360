@@ -29,6 +29,12 @@ class ShareLink(Base, TimestampMixin):
     __tablename__ = "share_links"
     __table_args__ = (
         Index("ix_share_links_user_id", "user_id"),
+        Index(
+            "ix_share_links_user_created_id",
+            "user_id",
+            text("created_at DESC"),
+            text("id DESC"),
+        ),
         Index("ix_share_links_token_hash", "token_hash", unique=True),
         CheckConstraint(
             "label = btrim(label) AND char_length(label) BETWEEN 1 AND 120",

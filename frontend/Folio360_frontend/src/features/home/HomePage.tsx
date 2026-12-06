@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { PillButton } from '@/design/components/PillButton';
@@ -102,7 +101,6 @@ const PLATFORM_PILLARS: PlatformPillar[] = [
 export const HomePage: React.FC = () => {
   const [activePillarKey, setActivePillarKey] = useState<string>('education');
   const { isAuthenticated } = useAuth();
-  const prefersReducedMotion = useReducedMotion();
 
   const { data: exploreData } = useApiQuery(
     () => publicService.exploreProfiles({ page: 1, page_size: 4 }),
@@ -115,6 +113,9 @@ export const HomePage: React.FC = () => {
   const handleStripSelect = (key: string) => {
     setActivePillarKey(key);
     const target = document.getElementById('features');
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     target?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
   };
 
@@ -130,12 +131,7 @@ export const HomePage: React.FC = () => {
         </div>
 
         <div className="relative z-10 mx-auto flex min-h-[calc(100vh-72px)] max-w-[1320px] flex-col justify-between px-6 pt-16 pb-10 md:px-10 md:pt-24 md:pb-12">
-          <motion.div
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            className="max-w-[820px]"
-          >
+          <div className="max-w-[820px] f360-hero-reveal">
             <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--text-secondary)]">
               A DIGITAL IDENTITY PLATFORM — 001
             </p>
@@ -169,7 +165,7 @@ export const HomePage: React.FC = () => {
                 <ArrowRight className="h-4 w-4" />
               </a>
             </div>
-          </motion.div>
+          </div>
 
           {/* Bottom numbered navigation strip: 01 / Education ... 06 / More */}
           <nav
