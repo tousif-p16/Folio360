@@ -64,50 +64,64 @@ def _compute_status(link: ShareLink, now: datetime | None = None) -> ShareLinkSt
     return "active"
 
 
+def _batch_fetch_owned_share_entities(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    ids_by_type: dict[str, set[uuid.UUID]],
+) -> dict[str, dict[uuid.UUID, Any]]:
+    """Batch-fetch owned shareable entities grouped by item type (max 1 query per type)."""
+    fetched: dict[str, dict[uuid.UUID, Any]] = {}
+    model_map: dict[str, Any] = {
+        "education": Education,
+        "project": Project,
+        "certificate": Certificate,
+        "experience": Experience,
+        "achievement": Achievement,
+    }
+    for item_type, item_ids in ids_by_type.items():
+        model = model_map.get(item_type)
+        if model is None or not item_ids:
+            continue
+        rows = (
+            db.execute(
+                select(model).where(model.id.in_(item_ids), model.user_id == user_id)
+            )
+            .scalars()
+            .all()
+        )
+        fetched[item_type] = {row.id: row for row in rows}
+    return fetched
+
+
 def _resolve_owned_items(
     db: Session,
     *,
     user_id: uuid.UUID,
     items: list[ShareItemInput],
 ) -> list[dict[str, Any]]:
+    ids_by_type: dict[str, set[uuid.UUID]] = {}
+    for item in items:
+        ids_by_type.setdefault(item.type, set()).add(item.id)
+
+    fetched = _batch_fetch_owned_share_entities(
+        db, user_id=user_id, ids_by_type=ids_by_type
+    )
+
     resolved: list[dict[str, Any]] = []
     for item in items:
+        row = fetched.get(item.type, {}).get(item.id)
         label: str | None = None
-        if item.type == "education":
-            row = db.execute(
-                select(Education).where(Education.id == item.id, Education.user_id == user_id)
-            ).scalar_one_or_none()
-            if row is not None:
+        if row is not None:
+            if item.type == "education":
                 label = f"{row.degree} — {row.institution}"
-        elif item.type == "project":
-            row = db.execute(
-                select(Project).where(Project.id == item.id, Project.user_id == user_id)
-            ).scalar_one_or_none()
-            if row is not None:
+            elif item.type == "project":
                 label = row.title
-        elif item.type == "certificate":
-            row = db.execute(
-                select(Certificate).where(
-                    Certificate.id == item.id, Certificate.user_id == user_id
-                )
-            ).scalar_one_or_none()
-            if row is not None:
+            elif item.type == "certificate":
                 label = f"{row.name} ({row.issuer})"
-        elif item.type == "experience":
-            row = db.execute(
-                select(Experience).where(
-                    Experience.id == item.id, Experience.user_id == user_id
-                )
-            ).scalar_one_or_none()
-            if row is not None:
+            elif item.type == "experience":
                 label = f"{row.role} at {row.organization}"
-        elif item.type == "achievement":
-            row = db.execute(
-                select(Achievement).where(
-                    Achievement.id == item.id, Achievement.user_id == user_id
-                )
-            ).scalar_one_or_none()
-            if row is not None:
+            elif item.type == "achievement":
                 label = row.title
 
         if label is None:
@@ -207,22 +221,34 @@ def list_share_links(
     page_size: int = 20,
     settings: Settings | None = None,
 ) -> ShareLinkListResponse:
-    """List share links owned by user_id with optional status filtering."""
-    rows = db.execute(
-        select(ShareLink)
-        .where(ShareLink.user_id == user_id)
-        .order_by(ShareLink.created_at.desc())
-    ).scalars().all()
-
+    """List share links owned by user_id with SQL status filtering and pagination."""
     now = _now_utc()
-    filtered = [
-        row
-        for row in rows
-        if status_filter is None or _compute_status(row, now) == status_filter
-    ]
-    total = len(filtered)
+    filters: list[Any] = [ShareLink.user_id == user_id]
+    if status_filter == "revoked":
+        filters.append(ShareLink.revoked_at.is_not(None))
+    elif status_filter == "expired":
+        filters.append(ShareLink.revoked_at.is_(None))
+        filters.append(ShareLink.expires_at <= now)
+    elif status_filter == "active":
+        filters.append(ShareLink.revoked_at.is_(None))
+        filters.append(ShareLink.expires_at > now)
+
+    total = int(
+        db.execute(select(func.count()).select_from(ShareLink).where(*filters)).scalar_one()
+        or 0
+    )
     offset = (page - 1) * page_size
-    page_rows = filtered[offset : offset + page_size]
+    page_rows = (
+        db.execute(
+            select(ShareLink)
+            .where(*filters)
+            .order_by(ShareLink.created_at.desc(), ShareLink.id.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+        .scalars()
+        .all()
+    )
     total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
     return ShareLinkListResponse(
         items=[_to_share_link_response(r, settings=settings) for r in page_rows],
@@ -328,109 +354,94 @@ def access_shared_bundle(
         select(UserProfile).where(UserProfile.user_id == link.user_id)
     ).scalar_one_or_none()
 
-    bundle_items: list[SharedBundleItem] = []
+    parsed_refs: list[tuple[str, uuid.UUID]] = []
+    ids_by_type: dict[str, set[uuid.UUID]] = {}
     for ref in link.items or []:
         item_type = ref.get("type")
+        if not isinstance(item_type, str):
+            continue
         try:
             item_id = uuid.UUID(str(ref.get("id")))
         except (ValueError, TypeError):
             continue
+        parsed_refs.append((item_type, item_id))
+        ids_by_type.setdefault(item_type, set()).add(item_id)
+
+    fetched = _batch_fetch_owned_share_entities(
+        db, user_id=link.user_id, ids_by_type=ids_by_type
+    )
+
+    bundle_items: list[SharedBundleItem] = []
+    for item_type, item_id in parsed_refs:
+        row = fetched.get(item_type, {}).get(item_id)
+        if row is None:
+            continue
 
         if item_type == "education":
-            row = db.execute(
-                select(Education).where(
-                    Education.id == item_id, Education.user_id == link.user_id
+            bundle_items.append(
+                SharedBundleItem(
+                    type="education",
+                    data={
+                        "institution": row.institution,
+                        "degree": row.degree,
+                        "branch": row.branch,
+                        "start_year": row.start_year,
+                        "end_year": row.end_year,
+                        "is_current": row.is_current,
+                    },
                 )
-            ).scalar_one_or_none()
-            if row is not None:
-                bundle_items.append(
-                    SharedBundleItem(
-                        type="education",
-                        data={
-                            "institution": row.institution,
-                            "degree": row.degree,
-                            "branch": row.branch,
-                            "start_year": row.start_year,
-                            "end_year": row.end_year,
-                            "is_current": row.is_current,
-                        },
-                    )
-                )
+            )
         elif item_type == "project":
-            row = db.execute(
-                select(Project).where(
-                    Project.id == item_id, Project.user_id == link.user_id
+            bundle_items.append(
+                SharedBundleItem(
+                    type="project",
+                    data={
+                        "title": row.title,
+                        "summary": row.summary,
+                        "technologies": list(row.technologies or []),
+                        "github_url": row.github_url,
+                        "live_url": row.live_url,
+                    },
                 )
-            ).scalar_one_or_none()
-            if row is not None:
-                bundle_items.append(
-                    SharedBundleItem(
-                        type="project",
-                        data={
-                            "title": row.title,
-                            "summary": row.summary,
-                            "technologies": list(row.technologies or []),
-                            "github_url": row.github_url,
-                            "live_url": row.live_url,
-                        },
-                    )
-                )
+            )
         elif item_type == "certificate":
-            row = db.execute(
-                select(Certificate).where(
-                    Certificate.id == item_id, Certificate.user_id == link.user_id
+            bundle_items.append(
+                SharedBundleItem(
+                    type="certificate",
+                    data={
+                        "name": row.name,
+                        "issuer": row.issuer,
+                        "issue_date": row.issue_date.isoformat() if row.issue_date else None,
+                        "verification_url": row.verification_url,
+                    },
                 )
-            ).scalar_one_or_none()
-            if row is not None:
-                bundle_items.append(
-                    SharedBundleItem(
-                        type="certificate",
-                        data={
-                            "name": row.name,
-                            "issuer": row.issuer,
-                            "issue_date": row.issue_date.isoformat() if row.issue_date else None,
-                            "verification_url": row.verification_url,
-                        },
-                    )
-                )
+            )
         elif item_type == "experience":
-            row = db.execute(
-                select(Experience).where(
-                    Experience.id == item_id, Experience.user_id == link.user_id
+            bundle_items.append(
+                SharedBundleItem(
+                    type="experience",
+                    data={
+                        "organization": row.organization,
+                        "role": row.role,
+                        "start_date": row.start_date.isoformat(),
+                        "end_date": row.end_date.isoformat() if row.end_date else None,
+                        "is_current": row.is_current,
+                        "description": row.description,
+                    },
                 )
-            ).scalar_one_or_none()
-            if row is not None:
-                bundle_items.append(
-                    SharedBundleItem(
-                        type="experience",
-                        data={
-                            "organization": row.organization,
-                            "role": row.role,
-                            "start_date": row.start_date.isoformat(),
-                            "end_date": row.end_date.isoformat() if row.end_date else None,
-                            "is_current": row.is_current,
-                            "description": row.description,
-                        },
-                    )
-                )
+            )
         elif item_type == "achievement":
-            row = db.execute(
-                select(Achievement).where(
-                    Achievement.id == item_id, Achievement.user_id == link.user_id
+            bundle_items.append(
+                SharedBundleItem(
+                    type="achievement",
+                    data={
+                        "title": row.title,
+                        "organization": row.organization,
+                        "date": row.date.isoformat() if row.date else None,
+                        "description": row.description,
+                    },
                 )
-            ).scalar_one_or_none()
-            if row is not None:
-                bundle_items.append(
-                    SharedBundleItem(
-                        type="achievement",
-                        data={
-                            "title": row.title,
-                            "organization": row.organization,
-                            "date": row.date.isoformat() if row.date else None,
-                            "description": row.description,
-                        },
-                    )
-                )
+            )
 
     link.access_count += 1
     link.last_accessed_at = _now_utc()
@@ -629,32 +640,26 @@ def get_portfolio_analytics(
     since_30_date = today - timedelta(days=29)
     since_14_date = today - timedelta(days=13)
 
-    total_views = int(
-        db.execute(
-            select(func.coalesce(func.sum(PortfolioViewDailyStat.view_count), 0)).where(
-                PortfolioViewDailyStat.owner_user_id == user_id
-            )
-        ).scalar_one()
-        or 0
-    )
-    views_7 = int(
-        db.execute(
-            select(func.coalesce(func.sum(PortfolioViewDailyStat.view_count), 0)).where(
-                PortfolioViewDailyStat.owner_user_id == user_id,
-                PortfolioViewDailyStat.view_date >= since_7_date,
-            )
-        ).scalar_one()
-        or 0
-    )
-    views_30 = int(
-        db.execute(
-            select(func.coalesce(func.sum(PortfolioViewDailyStat.view_count), 0)).where(
-                PortfolioViewDailyStat.owner_user_id == user_id,
-                PortfolioViewDailyStat.view_date >= since_30_date,
-            )
-        ).scalar_one()
-        or 0
-    )
+    totals_row = db.execute(
+        select(
+            func.coalesce(func.sum(PortfolioViewDailyStat.view_count), 0),
+            func.coalesce(
+                func.sum(PortfolioViewDailyStat.view_count).filter(
+                    PortfolioViewDailyStat.view_date >= since_7_date
+                ),
+                0,
+            ),
+            func.coalesce(
+                func.sum(PortfolioViewDailyStat.view_count).filter(
+                    PortfolioViewDailyStat.view_date >= since_30_date
+                ),
+                0,
+            ),
+        ).where(PortfolioViewDailyStat.owner_user_id == user_id)
+    ).one()
+    total_views = int(totals_row[0] or 0)
+    views_7 = int(totals_row[1] or 0)
+    views_30 = int(totals_row[2] or 0)
 
     daily_rows = db.execute(
         select(PortfolioViewDailyStat).where(

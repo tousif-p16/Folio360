@@ -189,12 +189,21 @@ def list_resumes(
     )
     offset = (page - 1) * page_size
     rows = db.execute(
-        select(Resume)
+        select(
+            Resume.id,
+            Resume.title,
+            Resume.target_role,
+            Resume.status,
+            Resume.mode,
+            Resume.template_id,
+            Resume.updated_at,
+            Resume.last_pdf_at,
+        )
         .where(Resume.user_id == user_id)
         .order_by(Resume.updated_at.desc(), Resume.created_at.desc())
         .offset(offset)
         .limit(page_size)
-    ).scalars().all()
+    ).all()
     total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
     return ResumeListResponse(
         items=[
@@ -441,31 +450,65 @@ def render_resume_html(
         if val:
             contact_parts.append(html.escape(str(val)))
 
-    # Fallback master queries only when inline editable content is empty
-    educations = {
-        e.id: e
-        for e in db.execute(select(Education).where(Education.user_id == user.id)).scalars()
-    }
-    projects = {
-        p.id: p
-        for p in db.execute(select(Project).where(Project.user_id == user.id)).scalars()
-    }
-    skills = {
-        s.id: s
-        for s in db.execute(select(Skill).where(Skill.user_id == user.id)).scalars()
-    }
-    experiences = {
-        x.id: x
-        for x in db.execute(select(Experience).where(Experience.user_id == user.id)).scalars()
-    }
-    certificates = {
-        c.id: c
-        for c in db.execute(select(Certificate).where(Certificate.user_id == user.id)).scalars()
-    }
-    achievements = {
-        a.id: a
-        for a in db.execute(select(Achievement).where(Achievement.user_id == user.id)).scalars()
-    }
+    # Fallback master queries ONLY for enabled sections whose inline editable content is empty
+    needed_fallback_types: set[str] = set()
+    for sec in resume.sections:
+        if not sec.enabled:
+            continue
+        if sec.type == "skills" and not resume.content.skills:
+            needed_fallback_types.add("skills")
+        elif sec.type in ("education", "projects", "experience", "certificates", "achievements"):
+            if not getattr(resume.content, sec.type, []):
+                needed_fallback_types.add(sec.type)
+
+    educations = (
+        {
+            e.id: e
+            for e in db.execute(select(Education).where(Education.user_id == user.id)).scalars()
+        }
+        if "education" in needed_fallback_types
+        else {}
+    )
+    projects = (
+        {
+            p.id: p
+            for p in db.execute(select(Project).where(Project.user_id == user.id)).scalars()
+        }
+        if "projects" in needed_fallback_types
+        else {}
+    )
+    skills = (
+        {
+            s.id: s
+            for s in db.execute(select(Skill).where(Skill.user_id == user.id)).scalars()
+        }
+        if "skills" in needed_fallback_types
+        else {}
+    )
+    experiences = (
+        {
+            x.id: x
+            for x in db.execute(select(Experience).where(Experience.user_id == user.id)).scalars()
+        }
+        if "experience" in needed_fallback_types
+        else {}
+    )
+    certificates = (
+        {
+            c.id: c
+            for c in db.execute(select(Certificate).where(Certificate.user_id == user.id)).scalars()
+        }
+        if "certificates" in needed_fallback_types
+        else {}
+    )
+    achievements = (
+        {
+            a.id: a
+            for a in db.execute(select(Achievement).where(Achievement.user_id == user.id)).scalars()
+        }
+        if "achievements" in needed_fallback_types
+        else {}
+    )
 
     blocks: list[tuple[int, str]] = []
     for sec in sorted(resume.sections, key=lambda s: s.order):
