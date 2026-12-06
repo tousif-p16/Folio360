@@ -20,6 +20,7 @@
   --text-primary: #171614;
   --text-secondary: #71685F;
   --accent: #A98F7A;
+  --accent-fg: #FDFDFC;
 
   --btn-primary-bg: #171614;
   --btn-primary-text: #FDFDFC;
@@ -48,6 +49,7 @@
   --text-primary: #F5F0E8;
   --text-secondary: #B8AA9B;
   --accent: #B99A80;
+  --accent-fg: #171513;
 
   --btn-primary-bg: #F5F0E8;
   --btn-primary-text: #171513;

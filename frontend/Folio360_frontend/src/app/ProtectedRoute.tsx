@@ -26,12 +26,14 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     );
   }
 
+  const returnPath = `${location.pathname}${location.search}`;
+
   if (!isAuthenticated || !(user?.email_verified ?? user?.is_email_verified)) {
-    return <Navigate to="/auth/login" state={{ from: location.pathname }} replace />;
+    return <Navigate to="/auth/login" state={{ from: returnPath }} replace />;
   }
 
   if (requireProfileComplete && !isProfileComplete(user)) {
-    return <Navigate to={PROFILE_CREATION_ROUTE} state={{ from: location.pathname }} replace />;
+    return <Navigate to={PROFILE_CREATION_ROUTE} state={{ from: returnPath }} replace />;
   }
 
   return <>{children}</>;

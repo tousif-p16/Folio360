@@ -69,8 +69,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         'Please verify your email address before signing in.',
       );
     }
-    setUser(res.user);
-    return res.user;
+    let resolvedUser = res.user;
+    try {
+      resolvedUser = await authService.me();
+    } catch {
+      // Fall back to login response user if /auth/me hydration fails transiently
+    }
+    setUser(resolvedUser);
+    return resolvedUser;
   }, []);
 
   const register = useCallback(
@@ -107,8 +113,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         'Please verify your email address before signing in.',
       );
     }
-    setUser(res.user);
-    return res.user;
+    let resolvedUser = res.user;
+    try {
+      resolvedUser = await authService.me();
+    } catch {
+      // Fall back to OAuth exchange user if /auth/me hydration fails transiently
+    }
+    setUser(resolvedUser);
+    return resolvedUser;
   }, []);
 
   const logout = useCallback(async () => {

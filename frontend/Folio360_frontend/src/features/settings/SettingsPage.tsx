@@ -442,7 +442,7 @@ export const SettingsPage: React.FC = () => {
     try {
       await authService.revokeSession(session.id);
       if (session.current) {
-        await logoutAll();
+        await logout();
         navigate('/');
         return;
       }

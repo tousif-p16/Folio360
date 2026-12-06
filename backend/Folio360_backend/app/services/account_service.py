@@ -398,11 +398,24 @@ def request_email_change(
             error_code="EMAIL_TAKEN",
         ) from exc
 
-    send_email_change_verification_email(
+    send_result = send_email_change_verification_email(
         to_email=canonical_new_email,
         raw_token=raw_token,
         settings=settings,
     )
+    if not send_result.sent:
+        db.execute(
+            update(EmailChangeToken)
+            .where(EmailChangeToken.id == token_row.id)
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        db.commit()
+        raise AppException(
+            message=f"Email change confirmation delivery failed ({send_result.error_type or 'unknown'})",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            public_message="Unable to send the confirmation email right now. Please try again later.",
+            error_code="EMAIL_DELIVERY_FAILED",
+        )
     return (
         "Confirmation email sent. Your login email will update after verification.",
         canonical_new_email,

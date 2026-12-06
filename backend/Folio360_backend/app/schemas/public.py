@@ -157,10 +157,19 @@ class PublicProfileExploreResponse(BaseModel):
     total_pages: int
 
 
+class PublicProfileActivity(BaseModel):
+    """Publicly visible current activity item when explicitly enabled."""
+
+    key: str
+    label: str | None = None
+    description: str | None = None
+
+
 class PublicProfileResponse(BaseModel):
     """Serialized public profile payload for GET /api/v1/public/profiles/{slug}."""
 
     slug: str
+    is_owner: bool = False
     full_name: str
     headline: str | None = None
     bio: str | None = None
@@ -174,4 +183,5 @@ class PublicProfileResponse(BaseModel):
     phone: str | None = None
     links: PublicProfileLinks = Field(default_factory=PublicProfileLinks)
     interests: list[str] = Field(default_factory=list)
+    current_activities: list[PublicProfileActivity] = Field(default_factory=list)
     sections: PublicProfileSections = Field(default_factory=PublicProfileSections)

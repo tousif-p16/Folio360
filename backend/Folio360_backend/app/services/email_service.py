@@ -112,14 +112,18 @@ def send_email(
                 context=tls_context,
             ) as server:
                 server.login(smtp_user, smtp_password)
-                server.send_message(msg)
+                refused = server.send_message(msg)
         else:
             with smtplib.SMTP(smtp_host, smtp_port, timeout=timeout) as server:
                 server.ehlo()
                 server.starttls(context=tls_context)
                 server.ehlo()
                 server.login(smtp_user, smtp_password)
-                server.send_message(msg)
+                refused = server.send_message(msg)
+
+        if refused:
+            logger.warning("SMTP email delivery failed: recipient refused")
+            return EmailSendResult(sent=False, error_type="SMTPRecipientsRefused")
 
         logger.info("SMTP email accepted: message_id=%s", message_id)
         return EmailSendResult(sent=True, provider_message_id=message_id)

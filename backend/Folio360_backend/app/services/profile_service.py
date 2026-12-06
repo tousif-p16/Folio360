@@ -690,6 +690,7 @@ DEFAULT_VISIBILITY_SETTINGS: dict[str, Any] = {
         "show_photo": True,
         "show_summary": True,
         "show_github": True,
+        "current_activities": False,
     },
     "public_contact": {
         "show_email": False,

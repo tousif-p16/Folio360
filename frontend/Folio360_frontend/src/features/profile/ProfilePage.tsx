@@ -68,6 +68,7 @@ type ProfileViewMode = 'dashboard' | 'edit';
 const PUBLIC_SECTION_CONTROLS = [
   ['show_photo', 'Profile Photo'],
   ['show_summary', 'Headline & Bio'],
+  ['current_activities', 'Current Activities'],
   ['education', 'Academic & Education'],
   ['projects', 'Projects'],
   ['skills', 'Skills'],

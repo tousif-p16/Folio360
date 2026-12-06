@@ -102,7 +102,7 @@ def analyze_skill_gaps(
             ],
         )
 
-    if active_settings.AI_ANALYZER_PROVIDER == "none" and active_settings.AI_ANALYZER_API_KEY is None:
+    if active_settings.AI_ANALYZER_PROVIDER == "none" or active_settings.AI_ANALYZER_API_KEY is None:
         raise AIAnalyzerConfigError("AI skill analyzer provider is not configured")
 
     if active_settings.AI_ANALYZER_API_KEY is None:

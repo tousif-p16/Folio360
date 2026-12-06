@@ -378,6 +378,7 @@ export const SharingPage: React.FC = () => {
                   [
                     ['show_photo', 'Profile Photo'],
                     ['show_summary', 'Bio / Summary'],
+                    ['current_activities', 'Current Activities'],
                     ['education', 'Education'],
                     ['projects', 'Projects'],
                     ['skills', 'Skills'],

@@ -15,13 +15,14 @@ from app.core.config import Settings
 from app.core.exceptions import ResourceNotFoundError
 from app.core.username import normalize_slug
 from app.db.session import get_db
-from app.models.profile import UserProfile
+from app.models.profile import UserProfile, UserProfileActivity
 from app.models.skill import Skill
 from app.models.user import User
 from app.schemas.document import DocumentRef
 from app.schemas.public import (
     PublicProfileAcademics,
     PublicProfileAchievement,
+    PublicProfileActivity,
     PublicProfileCard,
     PublicProfileCertificate,
     PublicProfileEducation,
@@ -88,9 +89,12 @@ def explore_public_profiles(
         if not vis["public_enabled"] or not raw_discoverable:
             continue
         if q_lower:
-            haystack = " ".join(
-                part for part in (prof.full_name, prof.headline, prof.slug, prof.college) if part
-            ).lower()
+            searchable: list[str] = [part for part in (prof.full_name, prof.slug) if part]
+            if vis["public_sections"].get("show_summary", True) and prof.headline:
+                searchable.append(prof.headline)
+            if vis["public_sections"].get("education", True) and prof.college:
+                searchable.append(prof.college)
+            haystack = " ".join(searchable).lower()
             if q_lower not in haystack:
                 continue
         discoverable_profiles.append((prof, vis))
@@ -113,21 +117,26 @@ def explore_public_profiles(
     cards: list[PublicProfileCard] = []
     for prof, vis in discoverable_profiles:
         user_skills = skills_by_user.get(prof.user_id, [])
-        if skill_lower and not any(skill_lower in s.lower() for s in user_skills):
-            continue
         show_photo = bool(vis["public_sections"].get("show_photo", True))
         show_skills = bool(vis["public_sections"].get("skills", True))
+        visible_skills = user_skills if show_skills else []
+        if skill_lower and not any(skill_lower in s.lower() for s in visible_skills):
+            continue
         cards.append(
             PublicProfileCard(
                 slug=prof.slug or "",
                 full_name=prof.full_name or prof.slug or "",
-                headline=prof.headline,
+                headline=(
+                    prof.headline
+                    if vis["public_sections"].get("show_summary", True)
+                    else None
+                ),
                 avatar_url=(
                     profile_service.resolve_public_avatar_url(prof, settings=settings)
                     if show_photo
                     else None
                 ),
-                top_skills=user_skills[:5] if show_skills else [],
+                top_skills=visible_skills[:5],
             )
         )
 
@@ -380,6 +389,27 @@ def get_public_profile(
         else []
     )
 
+    public_activities: list[PublicProfileActivity] = []
+    if sections_cfg.get("current_activities", False):
+        activity_rows = list(
+            db.execute(
+                select(UserProfileActivity)
+                .where(UserProfileActivity.profile_id == profile.id)
+                .order_by(UserProfileActivity.display_order.asc())
+                .limit(20)
+            )
+            .scalars()
+            .all()
+        )
+        public_activities = [
+            PublicProfileActivity(
+                key=act.activity_key,
+                label=act.custom_label,
+                description=act.description,
+            )
+            for act in activity_rows
+        ]
+
     view_source = "qr" if src == "qr" else "public"
     purpose_header = request.headers.get("sec-purpose") or request.headers.get("purpose")
     if sharing_service.should_record_portfolio_view(
@@ -401,10 +431,13 @@ def get_public_profile(
         except Exception:
             db.rollback()
 
+    is_owner = bool(viewer is not None and viewer.id == profile.user_id)
+
     return PublicProfileResponse(
         slug=profile.slug,
+        is_owner=is_owner,
         full_name=profile.full_name or profile.slug,
-        headline=profile.headline,
+        headline=profile.headline if sections_cfg.get("show_summary", True) else None,
         bio=profile.bio if sections_cfg.get("show_summary", True) else None,
         avatar_url=(
             profile_service.resolve_public_avatar_url(profile, settings=settings)
@@ -425,6 +458,7 @@ def get_public_profile(
             other=links_data["other"],
         ),
         interests=list(profile.interests or []),
+        current_activities=public_activities,
         sections=PublicProfileSections(
             education=public_educations,
             academics=public_academics,

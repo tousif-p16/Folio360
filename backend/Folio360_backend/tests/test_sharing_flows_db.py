@@ -109,8 +109,10 @@ def test_sharing_links_visibility_filtering_and_portfolio_analytics(
         assert pub_resp.status_code == 200
         pub_data = pub_resp.json()
         assert pub_data["contact_email"] is None
+        assert pub_data["headline"] == "Systems Engineer"
         assert pub_data["bio"] == "Building distributed backend services."
         assert pub_data["links"]["github"] == "https://github.com/example"
+        assert pub_data["current_activities"] == []
 
         # 2. Owner hides summary and github, then disables public profile
         vis_resp = client.patch(
@@ -122,6 +124,7 @@ def test_sharing_links_visibility_filtering_and_portfolio_analytics(
         )
         assert vis_resp.status_code == 200
         pub_filtered = client.get(f"/api/v1/public/profiles/{slug}").json()
+        assert pub_filtered["headline"] is None
         assert pub_filtered["bio"] is None
         assert pub_filtered["links"]["github"] is None
 
@@ -265,4 +268,77 @@ def test_public_profile_analytics_excludes_owner_localhost_internal_and_counts_e
         assert sum(pt["views"] for pt in data["trend"]) == 3
         assert len(data["recent_views"]) == 3
         assert all(v["referrer_domain"] != "localhost" for v in data["recent_views"])
+
+
+@pytest.mark.db
+def test_current_activities_visibility_on_public_profile(
+    db_engine: Engine,
+    test_database_url: str,
+) -> None:
+    app_settings = _test_settings(test_database_url)
+    slug = f"act_{uuid.uuid4().hex[:8]}"
+    _, _, owner_headers = _create_user_with_profile(
+        db_engine,
+        email=f"{slug}@example.com",
+        slug=slug,
+        settings=app_settings,
+    )
+
+    with _build_test_app(test_database_url) as client:
+        # 1. Save current activities via authenticated profile update
+        act_update = client.patch(
+            "/api/v1/profile/me",
+            headers=owner_headers,
+            json={
+                "current_activities": [
+                    {"key": "studying", "description": "Pursuing B.Tech in Computer Science"},
+                    {"key": "interning", "description": "Backend Engineering Intern"},
+                    {"key": "job_seeking"},
+                ]
+            },
+        )
+        assert act_update.status_code == 200
+        assert len(act_update.json()["current_activities"]) == 3
+
+        # 2. Hidden publicly by default (private-by-default visibility)
+        assert client.get(f"/api/v1/public/profiles/{slug}").json()["current_activities"] == []
+
+        # 3. Explicitly enable public visibility -> exposed in public API
+        enable_res = client.patch(
+            "/api/v1/profile/me/visibility",
+            headers=owner_headers,
+            json={"public_sections": {"current_activities": True}},
+        )
+        assert enable_res.status_code == 200
+        assert enable_res.json()["public_sections"]["current_activities"] is True
+        pub_enabled = client.get(f"/api/v1/public/profiles/{slug}").json()
+        assert pub_enabled["current_activities"] == [
+            {
+                "key": "studying",
+                "label": None,
+                "description": "Pursuing B.Tech in Computer Science",
+            },
+            {
+                "key": "interning",
+                "label": None,
+                "description": "Backend Engineering Intern",
+            },
+            {
+                "key": "job_seeking",
+                "label": None,
+                "description": None,
+            },
+        ]
+
+        # 4. Disable visibility -> removed from public API while owner retains full access
+        disable_res = client.patch(
+            "/api/v1/profile/me/visibility",
+            headers=owner_headers,
+            json={"public_sections": {"current_activities": False}},
+        )
+        assert disable_res.status_code == 200
+        assert client.get(f"/api/v1/public/profiles/{slug}").json()["current_activities"] == []
+        owner_me = client.get("/api/v1/profile/me", headers=owner_headers).json()
+        assert len(owner_me["current_activities"]) == 3
+
 

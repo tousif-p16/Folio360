@@ -512,6 +512,7 @@ class PublicSectionsSettings(BaseModel):
     show_photo: bool = True
     show_summary: bool = True
     show_github: bool = True
+    current_activities: bool = False
 
 
 class PublicContactSettings(BaseModel):
@@ -545,6 +546,7 @@ class PublicSectionsUpdate(BaseModel):
     show_photo: bool | None = None
     show_summary: bool | None = None
     show_github: bool | None = None
+    current_activities: bool | None = None
 
 
 class PublicContactUpdate(BaseModel):
