@@ -13,7 +13,10 @@ class Skill(Base, TimestampMixin):
     """Persistent user-owned skill record."""
 
     __tablename__ = "skills"
-    __table_args__ = (Index("ix_skills_user_id", "user_id"),)
+    __table_args__ = (
+        Index("ix_skills_user_id", "user_id"),
+        Index("ix_skills_user_created", "user_id", text("created_at DESC")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),

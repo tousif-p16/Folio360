@@ -4,7 +4,7 @@ import math
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from sqlalchemy import case, exists, func, or_, select
+from sqlalchemy import case, exists, func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import (
@@ -50,21 +50,40 @@ from app.services import (
 router = APIRouter(prefix="/public", tags=["Public Profiles"])
 
 
+_ALLOWED_EXPLORE_SECTION_KEYS: frozenset[str] = frozenset(
+    {"show_summary", "education", "skills"}
+)
+
+
 def _jsonb_public_enabled_expr():
-    """SQL predicate matching resolve_visibility_settings()['public_enabled'] (default True)."""
-    node = UserProfile.visibility_settings["public_enabled"]
-    return or_(node.is_(None), node.astext == "true")
+    """SQL predicate matching resolve_visibility_settings()['public_enabled'] (default True).
+
+    Uses fixed SQL literals so PostgreSQL can prove partial-index implication
+    under both custom and generic prepared plans.
+    """
+    return text(
+        "((user_profiles.visibility_settings -> 'public_enabled') IS NULL "
+        "OR (user_profiles.visibility_settings ->> 'public_enabled') = 'true')"
+    )
 
 
 def _jsonb_discoverable_expr():
-    """SQL predicate matching bool((visibility_settings or {}).get('discoverable', False))."""
-    return UserProfile.visibility_settings["discoverable"].astext == "true"
+    """SQL predicate matching bool((visibility_settings or {}).get('discoverable', False)).
+
+    Uses fixed SQL literals so PostgreSQL can prove partial-index implication
+    under both custom and generic prepared plans.
+    """
+    return text("(user_profiles.visibility_settings ->> 'discoverable') = 'true'")
 
 
 def _jsonb_section_enabled_expr(section_key: str):
     """SQL predicate matching resolve_visibility_settings()['public_sections'][key] (default True)."""
-    node = UserProfile.visibility_settings["public_sections"][section_key]
-    return or_(node.is_(None), node.astext == "true")
+    if section_key not in _ALLOWED_EXPLORE_SECTION_KEYS:
+        raise ValueError(f"Unsupported explore section key: {section_key!r}")
+    return text(
+        f"((user_profiles.visibility_settings -> 'public_sections' -> '{section_key}') IS NULL "
+        f"OR (user_profiles.visibility_settings -> 'public_sections' ->> '{section_key}') = 'true')"
+    )
 
 
 @router.get(
