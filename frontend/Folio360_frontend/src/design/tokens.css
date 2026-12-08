@@ -40,6 +40,11 @@
   --danger-text: #9B3B2E;
   --danger-bg: rgba(155, 59, 46, 0.08);
   --danger-border: rgba(155, 59, 46, 0.25);
+
+  --logo-primary: #3B2A1E;
+  --logo-accent: #A98F7A;
+  --logo-fold-shadow: #8A6F58;
+  --logo-fold-highlight: #E3CDB6;
 }
 
 [data-theme="dark"] {
@@ -69,6 +74,11 @@
   --danger-text: #E58C7D;
   --danger-bg: rgba(229, 140, 125, 0.10);
   --danger-border: rgba(229, 140, 125, 0.28);
+
+  --logo-primary: #F5F0E8;
+  --logo-accent: #B99A80;
+  --logo-fold-shadow: #8E735C;
+  --logo-fold-highlight: #E7D5C0;
 }
 
 @layer base {
@@ -184,13 +194,29 @@
   animation: f360-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes f360-popdown {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.f360-popdown-reveal {
+  animation: f360-popdown 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .f360-strand-reveal,
   .f360-hero-reveal,
-  .f360-auth-reveal {
+  .f360-auth-reveal,
+  .f360-popdown-reveal {
     animation: none;
     opacity: 1;
     transform: none;

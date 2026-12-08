@@ -606,3 +606,103 @@ def test_dashboard_refreshes_after_document_upload(
         assert after_data["recent_activity"][0]["entity_type"] == "document"
         assert after_data["recent_activity"][0]["verb"] == "uploaded"
         assert after_data["recent_activity"][0]["label"] == "Semester Transcript"
+
+
+def test_dashboard_excludes_unstarted_ai_sort_only_from_pending_reviews(
+    db_engine: Engine,
+    test_database_url: str,
+    tmp_path,
+    clean_analytics_db,
+) -> None:
+    """AI-Sort-only unstarted rows must not inflate Stage 6 pending_reviews while genuine Stage 6 pending rows still count."""
+    del clean_analytics_db
+    settings, app = _build_test_app(test_database_url, storage_dir=str(tmp_path))
+    user = _create_user(db_engine, email="aisort.dashboard@example.com")
+    _create_profile(
+        db_engine,
+        user_id=user.id,
+        slug="aisort_dash",
+        full_name="AI Sort User",
+        profile_completed=True,
+    )
+
+    doc_ai_sort_only = _create_document(db_engine, user_id=user.id, title="AI Sort Only")
+    doc_adopted_stage6 = _create_document(db_engine, user_id=user.id, title="Adopted Stage 6 Pending")
+    doc_stage6_pending = _create_document(db_engine, user_id=user.id, title="Stage 6 Pending")
+    doc_stage6_completed = _create_document(db_engine, user_id=user.id, title="Stage 6 Completed")
+
+    session_factory = build_sessionmaker(db_engine)
+    with session_factory() as session:
+        session.add(
+            DocumentAnalysis(
+                id=uuid.uuid4(),
+                document_id=doc_ai_sort_only.id,
+                user_id=user.id,
+                status="pending",
+                attempts=0,
+                ai_sort_status="completed",
+                ai_sort_document_type="certificate",
+                suggested_category="certificate",
+                provider_name="none",
+                model_name="none",
+                analyzer_version="stage6-v1",
+                uncertain_fields=[],
+            )
+        )
+        session.add(
+            DocumentAnalysis(
+                id=uuid.uuid4(),
+                document_id=doc_adopted_stage6.id,
+                user_id=user.id,
+                status="pending",
+                attempts=0,
+                ai_sort_status="completed",
+                ai_sort_document_type="academic",
+                suggested_category="marksheet",
+                provider_name="mock",
+                model_name="mock-v1",
+                analyzer_version="stage6-v1",
+                uncertain_fields=[],
+            )
+        )
+        session.add(
+            DocumentAnalysis(
+                id=uuid.uuid4(),
+                document_id=doc_stage6_pending.id,
+                user_id=user.id,
+                status="pending",
+                attempts=0,
+                ai_sort_status=None,
+                provider_name="mock",
+                model_name="mock-v1",
+                analyzer_version="stage6-v1",
+                uncertain_fields=[],
+            )
+        )
+        session.add(
+            DocumentAnalysis(
+                id=uuid.uuid4(),
+                document_id=doc_stage6_completed.id,
+                user_id=user.id,
+                status="completed",
+                document_type="marksheet",
+                attempts=1,
+                summary="Done",
+                extracted_data={"document_type": "marksheet", "is_verified": False},
+                provider_name="mock",
+                model_name="mock-v1",
+                analyzer_version="stage6-v1",
+                uncertain_fields=[],
+            )
+        )
+        session.commit()
+
+    with TestClient(app) as client:
+        res = client.get(
+            "/api/v1/analytics/dashboard",
+            headers=_auth_headers(user, settings),
+        )
+        assert res.status_code == 200
+        counts = res.json()["counts"]
+        assert counts["documents"] == 4
+        assert counts["pending_reviews"] == 2

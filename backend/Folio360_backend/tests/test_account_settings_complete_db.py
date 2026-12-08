@@ -180,7 +180,7 @@ def test_account_deletion_requires_verification_cleans_storage_and_cascades(
         )
         assert bad_pw.status_code == 401
 
-        # Valid deletion succeeds
+        # Valid deletion succeeds and revokes access immediately; documents enter pending_delete retention
         res_del = client.request(
             "DELETE",
             "/api/v1/account",
@@ -188,13 +188,28 @@ def test_account_deletion_requires_verification_cleans_storage_and_cascades(
             json={"confirm": "DELETE", "current_password": "StrongPassword!2026"},
         )
         assert res_del.status_code == 204
-        assert not stored_file.exists()
+        assert stored_file.exists()  # Preserved during retention window until worker purge_after
 
-        # Token is immediately invalid & User B untouched
+        # Token & document access are immediately invalid & User B untouched
         assert client.get("/api/v1/account", headers=headers_a).status_code == 401
+        assert client.get(f"/api/v1/documents/{doc_id}/download", headers=headers_a).status_code == 401
         res_b = client.get("/api/v1/account", headers=headers_b)
         assert res_b.status_code == 200
         assert res_b.json()["email"] == "del.b@example.com"
+
+        # After retention expires, storage purge deletes stored_file and finalizes User A deletion
+        from datetime import timedelta
+        from sqlalchemy import select
+        from app.services.replication_service import process_expired_document_purges
+
+        with session_factory() as session:
+            doc_row = session.execute(select(Document).where(Document.id == doc_id)).scalar_one()
+            assert doc_row.storage_state == "pending_delete"
+            doc_row.deleted_at = datetime.now(timezone.utc) - timedelta(days=31)
+            doc_row.purge_after = datetime.now(timezone.utc) - timedelta(minutes=1)
+            session.commit()
+            assert process_expired_document_purges(session, settings=settings, limit=5) == 1
+        assert not stored_file.exists()
 
 
 def test_data_export_and_security_audit_log_isolation(

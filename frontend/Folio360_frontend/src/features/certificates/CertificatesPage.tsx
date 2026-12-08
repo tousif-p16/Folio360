@@ -20,9 +20,22 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { UnderlineTabs, type UnderlineTabItem } from '@/design/components/UnderlineTabs';
-import { achievementsService, certificatesService } from '@/services/api';
+import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
+import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
+import { DocumentStatusBadge } from '@/features/documents/DocumentStatusBadge';
+import {
+  DOCUMENT_CATEGORY_OPTIONS,
+  formatDocumentCategory,
+} from '@/features/documents/DocumentUploadWidget';
+import { achievementsService, certificatesService, documentsService } from '@/services/api';
 import type { ApiClientError } from '@/services/http';
-import type { Achievement, Certificate, Visibility } from '@/types/api';
+import type {
+  Achievement,
+  Certificate,
+  Document,
+  DocumentCategoryInfo,
+  Visibility,
+} from '@/types/api';
 import { AchievementFormModal } from './AchievementFormModal';
 import { CertificateDetailsModal } from './CertificateDetailsModal';
 import { CertificateFormModal } from './CertificateFormModal';
@@ -47,6 +60,10 @@ type ViewMode = 'grid' | 'list';
 export const CertificatesPage: React.FC = () => {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [certDocs, setCertDocs] = useState<Document[]>([]);
+  const [docCategories, setDocCategories] = useState<DocumentCategoryInfo[]>(
+    DOCUMENT_CATEGORY_OPTIONS.map((opt) => ({ key: opt.value, label: opt.label })),
+  );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ApiClientError | Error | null>(null);
 
@@ -62,6 +79,10 @@ export const CertificatesPage: React.FC = () => {
   const [achModalOpen, setAchModalOpen] = useState(false);
   const [editingAch, setEditingAch] = useState<Achievement | null>(null);
   const [detailsItem, setDetailsItem] = useState<UnifiedCredentialItem | null>(null);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+
+  const aiSortNotification = useAiSortNotification();
+  const notifBatchVersion = aiSortNotification?.batchVersion ?? 0;
 
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -75,12 +96,28 @@ export const CertificatesPage: React.FC = () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [certRes, achRes] = await Promise.all([
+      const [certRes, achRes, docsRes, catsRes] = await Promise.allSettled([
         certificatesService.list({ page: 1, page_size: 100 }),
         achievementsService.list({ page: 1, page_size: 100 }),
+        documentsService.list({ upload_destination: 'certificates', page: 1, page_size: 100 }),
+        documentsService.listCategories(),
       ]);
-      setCertificates(certRes.items ?? []);
-      setAchievements(achRes.items ?? []);
+      if (certRes.status === 'rejected') throw certRes.reason;
+      if (achRes.status === 'rejected') throw achRes.reason;
+      setCertificates(certRes.value.items ?? []);
+      setAchievements(achRes.value.items ?? []);
+      if (docsRes.status === 'fulfilled') {
+        setCertDocs(
+          (docsRes.value.items ?? []).filter(
+            (doc) => (doc.upload_destination ?? 'document_vault') === 'certificates',
+          ),
+        );
+      } else {
+        setCertDocs([]);
+      }
+      if (catsRes.status === 'fulfilled' && catsRes.value.items.length > 0) {
+        setDocCategories(catsRes.value.items);
+      }
     } catch (err) {
       setLoadError(err as ApiClientError | Error);
     } finally {
@@ -90,7 +127,42 @@ export const CertificatesPage: React.FC = () => {
 
   useEffect(() => {
     void loadAll();
-  }, [loadAll]);
+  }, [loadAll, notifBatchVersion]);
+
+  const unlinkedCertDocs = useMemo(() => {
+    const linkedIds = new Set(
+      certificates.map((c) => c.document?.id).filter((id): id is string => Boolean(id)),
+    );
+    return certDocs.filter(
+      (doc) =>
+        (doc.upload_destination ?? 'document_vault') === 'certificates' &&
+        !linkedIds.has(doc.id),
+    );
+  }, [certificates, certDocs]);
+
+  const selectedDoc = useMemo(
+    () => certDocs.find((doc) => doc.id === selectedDocId) ?? null,
+    [certDocs, selectedDocId],
+  );
+
+  const filteredCertDocs = useMemo(() => {
+    if (activeTab === 'achievements') return [];
+    if (visibilityFilter === 'public') return [];
+    if (categoryFilter !== 'all') return [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = unlinkedCertDocs.filter((doc) => {
+      if (!q) return true;
+      return (
+        doc.title.toLowerCase().includes(q) ||
+        doc.original_filename.toLowerCase().includes(q) ||
+        (doc.notes ?? '').toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (sortMode === 'title') return a.title.localeCompare(b.title);
+      return b.uploaded_at.localeCompare(a.uploaded_at);
+    });
+  }, [unlinkedCertDocs, activeTab, visibilityFilter, categoryFilter, searchQuery, sortMode]);
 
   const unifiedItems = useMemo<UnifiedCredentialItem[]>(() => {
     const certItems: UnifiedCredentialItem[] = certificates.map((data) => ({
@@ -181,9 +253,12 @@ export const CertificatesPage: React.FC = () => {
     [unifiedItems],
   );
 
+  const totalCertificatesCount = certificates.length + unlinkedCertDocs.length;
+  const totalRecordsCount = unifiedItems.length + unlinkedCertDocs.length;
+
   const tabs: UnderlineTabItem<TypeTab>[] = [
-    { key: 'all', label: `All (${unifiedItems.length})` },
-    { key: 'certificates', label: `Certificates (${certificates.length})` },
+    { key: 'all', label: `All (${totalRecordsCount})` },
+    { key: 'certificates', label: `Certificates (${totalCertificatesCount})` },
     { key: 'achievements', label: `Achievements (${achievements.length})` },
   ];
 
@@ -265,6 +340,27 @@ export const CertificatesPage: React.FC = () => {
     }
   };
 
+  const handleDeleteDoc = async (doc: Document) => {
+    const key = `doc-${doc.id}`;
+    if (deletingKey) return;
+    setDeletingKey(key);
+    setActionBanner(null);
+    try {
+      await documentsService.remove(doc.id);
+      setCertDocs((prev) => prev.filter((item) => item.id !== doc.id));
+      if (selectedDocId === doc.id) setSelectedDocId(null);
+      setConfirmDeleteKey(null);
+      setActionBanner({ tone: 'success', message: `Deleted "${doc.title}".` });
+    } catch (err) {
+      setActionBanner({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Unable to delete document.',
+      });
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+
   const openEditModal = (item: UnifiedCredentialItem) => {
     if (item.kind === 'certificate') {
       setEditingCert(item.data);
@@ -336,8 +432,8 @@ export const CertificatesPage: React.FC = () => {
       {/* Summary Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: 'Total Records', value: unifiedItems.length },
-          { label: 'Certificates', value: certificates.length },
+          { label: 'Total Records', value: totalRecordsCount },
+          { label: 'Certificates', value: totalCertificatesCount },
           { label: 'Achievements', value: achievements.length },
           { label: 'Public / Featured', value: `${publicCount} / ${featuredCount}` },
         ].map((stat) => (
@@ -461,7 +557,7 @@ export const CertificatesPage: React.FC = () => {
       </div>
 
       {/* Content */}
-      {unifiedItems.length === 0 ? (
+      {totalRecordsCount === 0 ? (
         <EmptyState
           title="No certificates or achievements yet"
           description="Add your course certificates, professional credentials, scholarships, awards, or competition achievements with private Document Vault evidence."
@@ -489,7 +585,7 @@ export const CertificatesPage: React.FC = () => {
             </div>
           }
         />
-      ) : filteredItems.length === 0 ? (
+      ) : filteredItems.length === 0 && filteredCertDocs.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--border-medium)] bg-[var(--surface-elevated)]/60 px-6 py-10 text-center">
           <p className="text-sm text-[var(--text-secondary)]">
             No records match your current search or filter settings.
@@ -711,8 +807,140 @@ export const CertificatesPage: React.FC = () => {
               </article>
             );
           })}
+
+          {filteredCertDocs.map((doc) => {
+            const itemKey = `doc-${doc.id}`;
+            const isDeleting = deletingKey === itemKey;
+            const isConfirming = confirmDeleteKey === itemKey;
+            const uploadedDate = formatCredentialDate(doc.uploaded_at);
+
+            return (
+              <article
+                key={itemKey}
+                className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-5 transition-colors hover:border-[var(--border-medium)]"
+              >
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-accent)] bg-[var(--nav-active-bg)] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--accent)]">
+                        <Award className="h-3 w-3" />
+                        Certificate
+                      </span>
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                        {formatDocumentCategory(doc.category)}
+                      </span>
+                    </div>
+
+                    <DocumentStatusBadge status={doc.processing_status} />
+                  </div>
+
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div>
+                        <h2 className="font-serif text-xl text-[var(--text-primary)]">
+                          {doc.title}
+                        </h2>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          {[doc.original_filename, uploadedDate].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                          <FileText className="h-3 w-3 text-[var(--accent)]" />
+                          1 document
+                        </span>
+                      </div>
+                    </div>
+
+                    <DocumentThumbnail
+                      doc={{
+                        id: doc.id,
+                        title: doc.title,
+                        category: doc.category,
+                        mime_type: doc.mime_type,
+                      }}
+                      size="card"
+                      onPreviewClick={() => setSelectedDocId(doc.id)}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDocId(doc.id)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Details
+                  </button>
+
+                  {isConfirming ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => setConfirmDeleteKey(null)}
+                        className="cursor-pointer text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => void handleDeleteDoc(doc)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1 text-xs font-medium text-[var(--danger-text)]"
+                      >
+                        {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
+                        Confirm Delete
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDocId(doc.id)}
+                        aria-label="Edit record"
+                        title="Edit"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--text-primary)]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKey(itemKey)}
+                        aria-label="Delete record"
+                        title="Delete"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
+
+      <DocumentDetailsModal
+        open={Boolean(selectedDoc)}
+        doc={selectedDoc}
+        categories={docCategories}
+        onClose={() => setSelectedDocId(null)}
+        onUpdated={(updated) => {
+          setCertDocs((prev) =>
+            (updated.upload_destination ?? 'document_vault') === 'certificates'
+              ? prev.map((item) => (item.id === updated.id ? updated : item))
+              : prev.filter((item) => item.id !== updated.id),
+          );
+        }}
+        onDeleted={(deletedId) => {
+          setCertDocs((prev) => prev.filter((item) => item.id !== deletedId));
+        }}
+      />
 
       <CertificateFormModal
         open={certModalOpen}

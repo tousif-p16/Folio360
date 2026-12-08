@@ -17,6 +17,7 @@ import { useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { StrandCanvas } from '@/design/strands/StrandCanvas';
+import { CategoryDocumentsSection } from '@/features/documents/CategoryDocumentsSection';
 import { githubService, projectsService } from '@/services/api';
 import { API_CONFIG } from '@/services/config';
 import type { ApiClientError } from '@/services/http';
@@ -678,6 +679,13 @@ export const ProjectsPage: React.FC = () => {
           })}
         </div>
       )}
+
+      <CategoryDocumentsSection
+        category="project_report"
+        title="Uploaded Project Reports"
+        description="Project report files uploaded to your Document Vault appear here automatically."
+        emptyMessage="No project reports uploaded yet. Upload a document with category Project Report to see it here and in Documents."
+      />
 
       <ProjectFormModal
         open={formOpen}

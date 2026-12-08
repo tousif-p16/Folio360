@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   CheckCircle2,
@@ -24,8 +25,10 @@ import type {
   DocumentCategory,
   DocumentCategoryInfo,
   DocumentProcessingStatus,
+  DocumentUploadDestination,
 } from '@/types/api';
 import { DocumentDetailsModal } from './DocumentDetailsModal';
+import { useAiSortNotification } from './AiSortNotificationContext';
 import {
   canRescanDocument,
   DocumentStatusBadge,
@@ -34,9 +37,11 @@ import {
 } from './DocumentStatusBadge';
 import {
   DOCUMENT_CATEGORY_OPTIONS,
+  DOCUMENT_UPLOAD_DESTINATION_OPTIONS,
   DocumentUploadWidget,
   formatDocumentCategory,
   formatFileSize,
+  formatUploadDestination,
 } from './DocumentUploadWidget';
 
 const STATUS_FILTER_OPTIONS: {
@@ -51,7 +56,27 @@ const STATUS_FILTER_OPTIONS: {
   { value: 'rejected', label: 'Rejected' },
 ];
 
+const VALID_CATEGORY_SET = new Set<string>(
+  DOCUMENT_CATEGORY_OPTIONS.map((opt) => opt.value),
+);
+
+const VALID_DESTINATION_SET = new Set<string>(
+  DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => opt.value),
+);
+
 export const DocumentVaultPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialCategoryParam = searchParams.get('category');
+  const initialCategory: DocumentCategory | 'all' =
+    initialCategoryParam && VALID_CATEGORY_SET.has(initialCategoryParam)
+      ? (initialCategoryParam as DocumentCategory)
+      : 'all';
+  const initialDestinationParam = searchParams.get('destination');
+  const initialDestination: DocumentUploadDestination | 'all' =
+    initialDestinationParam && VALID_DESTINATION_SET.has(initialDestinationParam)
+      ? (initialDestinationParam as DocumentUploadDestination)
+      : 'all';
+
   const [documents, setDocuments] = useState<Document[]>([]);
   const [categories, setCategories] = useState<DocumentCategoryInfo[]>(
     DOCUMENT_CATEGORY_OPTIONS.map((opt) => ({
@@ -68,7 +93,10 @@ export const DocumentVaultPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<
     DocumentCategory | 'all'
-  >('all');
+  >(initialCategory);
+  const [destinationFilter, setDestinationFilter] = useState<
+    DocumentUploadDestination | 'all'
+  >(initialDestination);
   const [statusFilter, setStatusFilter] = useState<
     DocumentProcessingStatus | 'all'
   >('all');
@@ -92,7 +120,25 @@ export const DocumentVaultPage: React.FC = () => {
       if (docsRes.status === 'rejected') {
         throw docsRes.reason;
       }
-      setDocuments(docsRes.value.items);
+      let allItems = [...docsRes.value.items];
+      const totalPages = Math.max(1, docsRes.value.total_pages);
+      if (totalPages > 1) {
+        const extraResponses = await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, idx) =>
+            documentsService.list({ page: idx + 2, page_size: 100 }),
+          ),
+        );
+        const seen = new Set(allItems.map((d) => d.id));
+        for (const pageRes of extraResponses) {
+          for (const doc of pageRes.items) {
+            if (!seen.has(doc.id)) {
+              seen.add(doc.id);
+              allItems.push(doc);
+            }
+          }
+        }
+      }
+      setDocuments(allItems);
       if (catsRes.status === 'fulfilled' && catsRes.value.items.length > 0) {
         setCategories(catsRes.value.items);
       }
@@ -107,6 +153,14 @@ export const DocumentVaultPage: React.FC = () => {
     void loadVault();
   }, [loadVault]);
 
+  const aiSortNotification = useAiSortNotification();
+  const notifBatchVersion = aiSortNotification?.batchVersion ?? 0;
+  useEffect(() => {
+    if (notifBatchVersion > 0) {
+      void loadVault();
+    }
+  }, [notifBatchVersion, loadVault]);
+
   const selectedDoc = useMemo(
     () => documents.find((doc) => doc.id === selectedDocId) ?? null,
     [documents, selectedDocId],
@@ -116,6 +170,12 @@ export const DocumentVaultPage: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     const list = documents.filter((doc) => {
       if (categoryFilter !== 'all' && doc.category !== categoryFilter) {
+        return false;
+      }
+      if (
+        destinationFilter !== 'all' &&
+        (doc.upload_destination ?? 'document_vault') !== destinationFilter
+      ) {
         return false;
       }
       if (statusFilter !== 'all' && doc.processing_status !== statusFilter) {
@@ -138,7 +198,7 @@ export const DocumentVaultPage: React.FC = () => {
       const timeB = new Date(b.uploaded_at).getTime();
       return sortBy === 'oldest' ? timeA - timeB : timeB - timeA;
     });
-  }, [documents, searchQuery, categoryFilter, statusFilter, sortBy]);
+  }, [documents, searchQuery, categoryFilter, destinationFilter, statusFilter, sortBy]);
 
   const counts = useMemo(() => {
     const readyCount = documents.filter((d) => isDocumentReady(d)).length;
@@ -351,6 +411,8 @@ export const DocumentVaultPage: React.FC = () => {
             categories={categories}
             showNotes
             showEducationToggle
+            showAiSortOption
+            onAiSortBatchStarted={() => setUploadOpen(false)}
             onUploaded={(doc) => {
               setDocuments((prev) => [doc, ...prev]);
               setUploadOpen(false);
@@ -385,6 +447,24 @@ export const DocumentVaultPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by upload destination"
+              value={destinationFilter}
+              onChange={(e) =>
+                setDestinationFilter(
+                  e.target.value as DocumentUploadDestination | 'all',
+                )
+              }
+              className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+            >
+              <option value="all">All Destinations</option>
+              {DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
             <select
               aria-label="Filter by category"
               value={categoryFilter}
@@ -486,6 +566,9 @@ export const DocumentVaultPage: React.FC = () => {
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium">
+                      {formatUploadDestination(doc.upload_destination)}
+                    </span>
                     <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium">
                       {formatDocumentCategory(doc.category)}
                     </span>

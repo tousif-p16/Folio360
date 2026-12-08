@@ -6,6 +6,10 @@ networks:
 volumes:
   folio360_pg_dev_data:
     name: folio360_pg_dev_data
+  folio360_local_storage:
+    name: folio360_local_storage
+  folio360_clamav_db:
+    name: folio360_clamav_db
 
 services:
   db:
@@ -85,8 +89,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DEBUG: ${DEBUG:-true}
@@ -102,21 +111,111 @@ services:
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-no-reply@folio360.local}
       PROXY_HEADERS_ENABLED: ${PROXY_HEADERS_ENABLED:-false}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-[]}
+      DOCUMENT_LOCAL_STORAGE_DIR: /tmp/folio360_documents
     volumes:
       - .:/app
+      - folio360_local_storage:/tmp/folio360_documents
     networks:
       - folio360_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     command: ["python", "-m", "app.server", "--host", "0.0.0.0", "--port", "8000"]
+
+  storage_worker:
+    image: folio360-backend:py313
+    build:
+      context: .
+      network: host
+    container_name: folio360_storage_worker
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_DEV_APP_USER:-folio360_dev_app}:${POSTGRES_DEV_APP_PASSWORD:-folio360_dev_app_pass}@db:5432/${POSTGRES_DEV_DB:-folio360_dev}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-placeholder-jwt-secret-key-at-least-32-chars}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      BACKEND_BASE_URL: ${BACKEND_BASE_URL:-http://localhost:8000}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-no-reply@folio360.local}
+      DOCUMENT_LOCAL_STORAGE_DIR: /tmp/folio360_documents
+    volumes:
+      - .:/app
+      - folio360_local_storage:/tmp/folio360_documents
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    command: ["python", "-m", "app.worker"]
+
+  ai_sort_worker:
+    image: folio360-backend:py313
+    build:
+      context: .
+      network: host
+    container_name: folio360_ai_sort_worker
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_DEV_APP_USER:-folio360_dev_app}:${POSTGRES_DEV_APP_PASSWORD:-folio360_dev_app_pass}@db:5432/${POSTGRES_DEV_DB:-folio360_dev}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-placeholder-jwt-secret-key-at-least-32-chars}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      BACKEND_BASE_URL: ${BACKEND_BASE_URL:-http://localhost:8000}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-no-reply@folio360.local}
+      DOCUMENT_LOCAL_STORAGE_DIR: /tmp/folio360_documents
+    volumes:
+      - .:/app
+      - folio360_local_storage:/tmp/folio360_documents
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.ai_sort_worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    command: ["python", "-m", "app.ai_sort_worker"]
 
   migrator:
     image: folio360-backend:py313
     build:
       context: .
       network: host
-    profiles: ["tools"]
     depends_on:
       db:
         condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_DEV_MIGRATOR_USER:-folio360_dev_migrator}:${POSTGRES_DEV_MIGRATOR_PASSWORD:-folio360_dev_migrator_pass}@db:5432/${POSTGRES_DEV_DB:-folio360_dev}
@@ -125,6 +224,36 @@ services:
     networks:
       - folio360_net
     command: ["python", "-m", "alembic", "upgrade", "head"]
+
+  clamd:
+    image: clamav/clamav:stable
+    container_name: folio360_clamd
+    profiles: ["security", "clamav"]
+    restart: unless-stopped
+    # Never expose clamd port 3310 publicly; reachable only on internal folio360_net.
+    volumes:
+      - folio360_clamav_db:/var/lib/clamav
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  redis:
+    image: redis:7-alpine
+    container_name: folio360_redis
+    profiles: ["redis", "multiworker"]
+    restart: unless-stopped
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   test:
     image: folio360-backend:py313

@@ -19,6 +19,7 @@ from app.models.user import User
 from app.services import document_analysis_service
 from app.services.ai_analyzer_provider import MockDocumentAnalyzer
 from app.services.malware_scanner import EICAR_TEST_SIGNATURE
+from app.services.replication_service import process_expired_document_purges
 
 VALID_PDF = b"%PDF-1.7\n%Folio360-stage6\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
 INFECTED_PDF = b"%PDF-1.7\n1 0 obj\n<<" + EICAR_TEST_SIGNATURE + b">>\nendobj\n%%EOF\n"
@@ -166,10 +167,52 @@ def test_ai_analysis_marksheet_certificate_duplicate_and_delete_cascade(
         assert doc_after["processing_status"] == "ready"
         assert doc_after["failure_reason"] is None
 
-        # Delete source document cascades to document_analyses
+        # Delete revokes API access immediately and enters recoverable pending_delete retention
+        with session_factory() as s:
+            storage_key = s.execute(
+                select(Document.storage_key).where(Document.id == uuid.UUID(doc_id))
+            ).scalar_one()
+        assert (tmp_path / storage_key).exists()
+
         del_resp = client.delete(f"/api/v1/documents/{doc_id}", headers=owner_headers)
         assert del_resp.status_code == 204
+        assert client.get(f"/api/v1/documents/{doc_id}", headers=owner_headers).status_code == 404
+        assert (
+            client.get(f"/api/v1/documents/{doc_id}/analysis", headers=owner_headers).status_code
+            == 404
+        )
         with session_factory() as s:
+            retained_doc = s.execute(
+                select(Document).where(Document.id == uuid.UUID(doc_id))
+            ).scalar_one_or_none()
+            retained_analysis = s.execute(
+                select(DocumentAnalysis).where(DocumentAnalysis.document_id == uuid.UUID(doc_id))
+            ).scalar_one_or_none()
+            assert retained_doc is not None
+            assert retained_doc.is_deleted is True
+            assert retained_doc.storage_state == "pending_delete"
+            assert retained_doc.deleted_at is not None
+            assert retained_doc.purge_after is not None
+            assert retained_analysis is not None
+            assert (tmp_path / storage_key).exists()
+
+            # Simulate elapsed retention period and run purge worker cycle
+            past_deleted = datetime.now(timezone.utc) - timedelta(
+                days=settings.DOCUMENT_DELETE_RETENTION_DAYS + 1
+            )
+            retained_doc.deleted_at = past_deleted
+            retained_doc.purge_after = past_deleted + timedelta(
+                days=settings.DOCUMENT_DELETE_RETENTION_DAYS
+            )
+            s.commit()
+
+            purged = process_expired_document_purges(s, settings=settings)
+            assert purged == 1
+            assert not (tmp_path / storage_key).exists()
+            assert (
+                s.execute(select(Document).where(Document.id == uuid.UUID(doc_id))).scalar_one_or_none()
+                is None
+            )
             assert (
                 s.execute(
                     select(DocumentAnalysis).where(DocumentAnalysis.document_id == uuid.UUID(doc_id))

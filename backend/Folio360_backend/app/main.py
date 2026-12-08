@@ -3,11 +3,15 @@
 from contextlib import asynccontextmanager
 import inspect
 import logging
+import os
+from pathlib import Path
 import sys
 from typing import Any, AsyncGenerator
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from starlette.types import Receive, Scope, Send
 import uvicorn.config
@@ -15,6 +19,7 @@ import uvicorn.config
 from app.api.routes import (
     account,
     achievements,
+    ai_sort,
     analytics,
     auth,
     certificates,
@@ -265,6 +270,7 @@ def create_app(settings: Settings | None = None) -> Folio360FastAPI:
     api_v1_router.include_router(public.router)
     api_v1_router.include_router(documents.router)
     api_v1_router.include_router(document_analysis.router)
+    api_v1_router.include_router(ai_sort.router)
     api_v1_router.include_router(skills.router)
     api_v1_router.include_router(certificates.router)
     api_v1_router.include_router(achievements.router)
@@ -274,6 +280,49 @@ def create_app(settings: Settings | None = None) -> Folio360FastAPI:
     api_v1_router.include_router(resumes.router)
     api_v1_router.include_router(sharing.router)
     application.include_router(api_v1_router)
+
+    # Serve unified React SPA build when present
+    resolved_main = Path(__file__).resolve()
+    dist_candidates = [
+        Path(os.environ["FRONTEND_DIST_DIR"]) if os.environ.get("FRONTEND_DIST_DIR") else None,
+        Path("/app/frontend_dist"),
+        (
+            resolved_main.parents[3] / "frontend" / "Folio360_frontend" / "dist"
+            if len(resolved_main.parents) > 3
+            else None
+        ),
+    ]
+    frontend_dist = next(
+        (candidate.resolve() for candidate in dist_candidates if candidate and (candidate / "index.html").is_file()),
+        None,
+    )
+    if frontend_dist is not None:
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.is_dir():
+            application.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+        index_html = frontend_dist / "index.html"
+        original_default = application.router.default
+
+        async def spa_default_fallback(scope: object, receive: object, send: object) -> None:
+            if isinstance(scope, dict) and scope.get("type") == "http" and scope.get("method") in {"GET", "HEAD"}:
+                normalized = str(scope.get("path", "")).lstrip("/")
+                if not (
+                    normalized == "api"
+                    or normalized.startswith("api/")
+                    or normalized in {"docs", "openapi.json", "redoc"}
+                ):
+                    target = index_html
+                    if normalized:
+                        candidate = (frontend_dist / normalized).resolve()
+                        if candidate.is_relative_to(frontend_dist) and candidate.is_file():
+                            target = candidate
+                    response = FileResponse(str(target))
+                    await response(scope, receive, send)  # type: ignore[arg-type]
+                    return
+            await original_default(scope, receive, send)  # type: ignore[arg-type]
+
+        application.router.default = spa_default_fallback
 
     return application
 

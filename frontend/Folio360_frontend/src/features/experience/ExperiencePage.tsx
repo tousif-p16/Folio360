@@ -18,9 +18,19 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
-import { experienceService } from '@/services/api';
+import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
+import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
+import { DocumentStatusBadge } from '@/features/documents/DocumentStatusBadge';
+import { DOCUMENT_CATEGORY_OPTIONS } from '@/features/documents/DocumentUploadWidget';
+import { documentsService, experienceService } from '@/services/api';
 import type { ApiClientError } from '@/services/http';
-import type { Experience, ExperienceType, Visibility } from '@/types/api';
+import type {
+  Document,
+  DocumentCategoryInfo,
+  Experience,
+  ExperienceType,
+  Visibility,
+} from '@/types/api';
 import { ExperienceDetailsModal } from './ExperienceDetailsModal';
 import { ExperienceFormModal } from './ExperienceFormModal';
 import { toSafeExternalUrl } from '@/utils/urlSecurity';
@@ -38,6 +48,10 @@ type ViewMode = 'timeline' | 'grid';
 
 export const ExperiencePage: React.FC = () => {
   const [experiences, setExperiences] = useState<Experience[]>([]);
+  const [expDocs, setExpDocs] = useState<Document[]>([]);
+  const [docCategories, setDocCategories] = useState<DocumentCategoryInfo[]>(
+    DOCUMENT_CATEGORY_OPTIONS.map((opt) => ({ key: opt.value, label: opt.label })),
+  );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ApiClientError | Error | null>(null);
 
@@ -50,6 +64,10 @@ export const ExperiencePage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Experience | null>(null);
   const [detailsItem, setDetailsItem] = useState<Experience | null>(null);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+
+  const aiSortNotification = useAiSortNotification();
+  const notifBatchVersion = aiSortNotification?.batchVersion ?? 0;
 
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -63,8 +81,25 @@ export const ExperiencePage: React.FC = () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await experienceService.list({ page: 1, page_size: 100 });
-      setExperiences(res.items ?? []);
+      const [expRes, docsRes, catsRes] = await Promise.allSettled([
+        experienceService.list({ page: 1, page_size: 100 }),
+        documentsService.list({ upload_destination: 'experience', page: 1, page_size: 100 }),
+        documentsService.listCategories(),
+      ]);
+      if (expRes.status === 'rejected') throw expRes.reason;
+      setExperiences(expRes.value.items ?? []);
+      if (docsRes.status === 'fulfilled') {
+        setExpDocs(
+          (docsRes.value.items ?? []).filter(
+            (doc) => (doc.upload_destination ?? 'document_vault') === 'experience',
+          ),
+        );
+      } else {
+        setExpDocs([]);
+      }
+      if (catsRes.status === 'fulfilled' && catsRes.value.items.length > 0) {
+        setDocCategories(catsRes.value.items);
+      }
     } catch (err) {
       setLoadError(err as ApiClientError | Error);
     } finally {
@@ -74,17 +109,50 @@ export const ExperiencePage: React.FC = () => {
 
   useEffect(() => {
     void loadAll();
-  }, [loadAll]);
+  }, [loadAll, notifBatchVersion]);
+
+  const unlinkedExpDocs = useMemo(() => {
+    const linkedIds = new Set(
+      experiences.flatMap((exp) => (exp.documents ?? []).map((d) => d.id)),
+    );
+    return expDocs.filter(
+      (doc) =>
+        (doc.upload_destination ?? 'document_vault') === 'experience' &&
+        !linkedIds.has(doc.id),
+    );
+  }, [experiences, expDocs]);
+
+  const selectedDoc = useMemo(
+    () => expDocs.find((doc) => doc.id === selectedDocId) ?? null,
+    [expDocs, selectedDocId],
+  );
 
   const counts = useMemo(
     () => ({
-      total: experiences.length,
+      total: experiences.length + unlinkedExpDocs.length,
       current: experiences.filter((exp) => exp.is_current).length,
       publicCount: experiences.filter((exp) => exp.visibility === 'public').length,
       featuredCount: experiences.filter((exp) => exp.featured).length,
     }),
-    [experiences],
+    [experiences, unlinkedExpDocs.length],
   );
+
+  const filteredExpDocs = useMemo(() => {
+    if (typeFilter !== 'all' || visibilityFilter === 'public') return [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = unlinkedExpDocs.filter((doc) => {
+      if (!q) return true;
+      return (
+        doc.title.toLowerCase().includes(q) ||
+        doc.original_filename.toLowerCase().includes(q) ||
+        (doc.notes ?? '').toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (sortMode === 'role') return a.title.localeCompare(b.title);
+      return b.uploaded_at.localeCompare(a.uploaded_at);
+    });
+  }, [unlinkedExpDocs, typeFilter, visibilityFilter, searchQuery, sortMode]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -196,6 +264,30 @@ export const ExperiencePage: React.FC = () => {
       setActionBanner({
         tone: 'error',
         message: apiErr?.message || 'Failed to delete experience entry.',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: Document) => {
+    if (deletingId) return;
+    setDeletingId(doc.id);
+    setActionBanner(null);
+    try {
+      await documentsService.remove(doc.id);
+      setExpDocs((prev) => prev.filter((row) => row.id !== doc.id));
+      if (selectedDocId === doc.id) setSelectedDocId(null);
+      setConfirmDeleteId(null);
+      setActionBanner({
+        tone: 'success',
+        message: `"${doc.title}" deleted.`,
+      });
+    } catch (err) {
+      const apiErr = err as ApiClientError;
+      setActionBanner({
+        tone: 'error',
+        message: apiErr?.message || 'Failed to delete document.',
       });
     } finally {
       setDeletingId(null);
@@ -432,6 +524,126 @@ export const ExperiencePage: React.FC = () => {
     );
   };
 
+  const renderDocumentCard = (doc: Document) => {
+    const isDeleting = deletingId === doc.id;
+    const uploadedLabel = new Date(doc.uploaded_at).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    return (
+      <article
+        key={`doc-${doc.id}`}
+        className="group relative rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-5 shadow-xs transition-colors hover:border-[var(--border-medium)]"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                <Briefcase className="h-3 w-3" />
+                Experience
+              </span>
+              <DocumentStatusBadge status={doc.processing_status} />
+            </div>
+
+            <h3 className="mt-2.5 font-serif text-xl font-normal text-[var(--text-primary)]">
+              {doc.title}
+            </h3>
+
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--text-secondary)]">
+              <span className="font-mono text-xs">
+                {doc.original_filename} · {uploadedLabel}
+              </span>
+            </div>
+
+            {doc.notes && (
+              <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                {doc.notes}
+              </p>
+            )}
+          </div>
+
+          <div className="shrink-0 sm:pt-1">
+            <DocumentThumbnail
+              doc={{
+                id: doc.id,
+                title: doc.title,
+                category: doc.category,
+                mime_type: doc.mime_type,
+              }}
+              size="card"
+              onPreviewClick={() => setSelectedDocId(doc.id)}
+            />
+          </div>
+        </div>
+
+        {confirmDeleteId === doc.id ? (
+          <div
+            role="alertdialog"
+            aria-label={`Confirm deletion of ${doc.title}`}
+            className="mt-4 flex flex-col gap-2.5 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="text-xs text-[var(--danger-text)]">
+              Delete <strong>{doc.title}</strong>? This will remove it from Experience and Document Vault.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <PillButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isDeleting}
+                onClick={() => setConfirmDeleteId(null)}
+              >
+                Cancel
+              </PillButton>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => void handleDeleteDoc(doc)}
+                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[var(--danger-border)] bg-[var(--danger-text)] px-3.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
+                Delete
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+              1 document
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedDocId(doc.id)}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]"
+              >
+                <Eye className="h-3.5 w-3.5" /> Details
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDocId(doc.id)}
+                aria-label={`Edit ${doc.title}`}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(doc.id)}
+                aria-label={`Delete ${doc.title}`}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-secondary)] transition-colors hover:border-[var(--danger-border)] hover:text-[var(--danger-text)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-[1120px] px-6 py-10 md:px-10 md:py-12">
       {/* Header */}
@@ -569,7 +781,7 @@ export const ExperiencePage: React.FC = () => {
 
       {/* Results */}
       <div className="mt-8">
-        {filteredItems.length === 0 ? (
+        {filteredItems.length === 0 && filteredExpDocs.length === 0 ? (
           hasActiveFilters ? (
             <EmptyState
               title="No matching experience entries"
@@ -609,6 +821,7 @@ export const ExperiencePage: React.FC = () => {
         ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {filteredItems.map((exp) => renderCard(exp))}
+            {filteredExpDocs.map((doc) => renderDocumentCard(doc))}
           </div>
         ) : (
           <div className="relative space-y-5 pl-6 before:absolute before:top-3 before:bottom-3 before:left-2 before:w-px before:bg-[var(--border-subtle)]">
@@ -627,9 +840,35 @@ export const ExperiencePage: React.FC = () => {
                 {renderCard(exp)}
               </div>
             ))}
+            {filteredExpDocs.map((doc) => (
+              <div key={`doc-${doc.id}`} className="relative">
+                <span
+                  aria-hidden="true"
+                  className="absolute top-6 -left-[21px] h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-main)] bg-[var(--border-medium)]"
+                />
+                {renderDocumentCard(doc)}
+              </div>
+            ))}
           </div>
         )}
       </div>
+
+      <DocumentDetailsModal
+        open={Boolean(selectedDoc)}
+        doc={selectedDoc}
+        categories={docCategories}
+        onClose={() => setSelectedDocId(null)}
+        onUpdated={(updated) => {
+          setExpDocs((prev) =>
+            (updated.upload_destination ?? 'document_vault') === 'experience'
+              ? prev.map((item) => (item.id === updated.id ? updated : item))
+              : prev.filter((item) => item.id !== updated.id),
+          );
+        }}
+        onDeleted={(deletedId) => {
+          setExpDocs((prev) => prev.filter((item) => item.id !== deletedId));
+        }}
+      />
 
       <ExperienceFormModal
         open={modalOpen}

@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { clearDocumentThumbnailCache } from '@/features/certificates/documentThumbnailCache';
 import { authService } from '@/services/api';
 import { ApiClientError, httpClient, tokenStore } from '@/services/http';
@@ -28,6 +36,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+
+  const clearClientSession = useCallback(() => {
+    tokenStore.clear();
+    clearDocumentThumbnailCache();
+    setUser(null);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -142,9 +157,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    const me = await authService.me();
-    setUser(me);
-  }, []);
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+
+    const promise = (async () => {
+      if (!tokenStore.getAccessToken()) {
+        clearClientSession();
+        return;
+      }
+      try {
+        const me = await authService.me();
+        if (me.email_verified ?? me.is_email_verified) {
+          setUser(me);
+        } else {
+          clearClientSession();
+        }
+      } catch (err) {
+        if (
+          err instanceof ApiClientError &&
+          (err.status === 401 ||
+            err.status === 403 ||
+            err.code === 'UNAUTHENTICATED' ||
+            err.code === 'TOKEN_EXPIRED' ||
+            err.code === 'INVALID_ACCESS_TOKEN')
+        ) {
+          clearClientSession();
+        }
+      } finally {
+        refreshInFlightRef.current = null;
+      }
+    })();
+
+    refreshInFlightRef.current = promise;
+    return promise;
+  }, [clearClientSession]);
 
   const contextValue = useMemo<AuthContextValue>(
     () => ({

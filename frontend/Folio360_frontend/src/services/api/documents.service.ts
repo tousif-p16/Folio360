@@ -6,6 +6,7 @@ import type {
   DocumentCategory,
   DocumentCategoryInfo,
   DocumentPreviewUrl,
+  DocumentUploadDestination,
   DocumentUploadResponse,
   ItemsResponse,
   Paginated,
@@ -23,6 +24,7 @@ export const documentsService = {
     file: File,
     options?: {
       category?: DocumentCategory;
+      upload_destination?: DocumentUploadDestination;
       title?: string;
       notes?: string;
       show_in_education?: boolean;
@@ -31,6 +33,9 @@ export const documentsService = {
     const formData = new FormData();
     formData.append('file', file);
     if (options?.category) formData.append('category', options.category);
+    if (options?.upload_destination) {
+      formData.append('upload_destination', options.upload_destination);
+    }
     if (options?.title) formData.append('title', options.title);
     if (options?.notes !== undefined && options.notes !== '') {
       formData.append('notes', options.notes);
@@ -45,12 +50,17 @@ export const documentsService = {
     params?: PaginationParams & {
       q?: string;
       category?: DocumentCategory;
+      upload_destination?: DocumentUploadDestination;
       uploaded_from?: string;
       uploaded_to?: string;
+    },
+    options?: {
+      signal?: AbortSignal;
     },
   ): Promise<Paginated<Document>> {
     return httpClient.get<Paginated<Document>>('/documents', {
       query: params as Record<string, string | number | undefined>,
+      signal: options?.signal,
     });
   },
 
@@ -63,6 +73,7 @@ export const documentsService = {
     payload: {
       title?: string;
       category?: DocumentCategory;
+      upload_destination?: DocumentUploadDestination;
       notes?: string | null;
       show_in_education?: boolean;
     },

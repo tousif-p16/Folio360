@@ -14,6 +14,12 @@ DocumentCategory = Literal[
     "project_report",
     "other",
 ]
+DocumentUploadDestination = Literal[
+    "education",
+    "document_vault",
+    "certificates",
+    "experience",
+]
 DocumentMimeType = Literal["application/pdf", "image/jpeg", "image/png"]
 DocumentProcessingStatus = Literal[
     "pending_scan",
@@ -119,6 +125,7 @@ class DocumentResponse(BaseModel):
     title: str
     original_filename: str
     category: DocumentCategory
+    upload_destination: DocumentUploadDestination = "document_vault"
     mime_type: DocumentMimeType
     size_bytes: int
     page_count: int | None
@@ -156,6 +163,7 @@ class DocumentUpdateRequest(BaseModel):
 
     title: str | None = None
     category: DocumentCategory | None = None
+    upload_destination: DocumentUploadDestination | None = None
     notes: str | None = None
     show_in_education: bool | None = None
 
@@ -176,6 +184,15 @@ class DocumentUpdateRequest(BaseModel):
         cleaned = value.strip().lower()
         return cleaned
 
+    @field_validator("upload_destination", mode="before")
+    @classmethod
+    def normalize_upload_destination(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("upload_destination must be a string")
+        return value.strip().lower()
+
     @field_validator("notes", mode="before")
     @classmethod
     def validate_notes(cls, value: Any) -> str | None:
@@ -185,7 +202,7 @@ class DocumentUpdateRequest(BaseModel):
     def validate_patch_invariants(self) -> "DocumentUpdateRequest":
         if not self.model_fields_set:
             raise ValueError("At least one document metadata field must be provided")
-        for non_nullable_field in ("title", "category", "show_in_education"):
+        for non_nullable_field in ("title", "category", "upload_destination", "show_in_education"):
             if (
                 non_nullable_field in self.model_fields_set
                 and getattr(self, non_nullable_field) is None

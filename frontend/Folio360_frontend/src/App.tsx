@@ -56,6 +56,11 @@ const DocumentVaultPage = lazy(() =>
     default: m.DocumentVaultPage,
   })),
 );
+const AiSortPage = lazy(() =>
+  import('@/features/documents/AiSortPage').then((m) => ({
+    default: m.AiSortPage,
+  })),
+);
 const EducationPage = lazy(() =>
   import('@/features/education/EducationPage').then((m) => ({
     default: m.EducationPage,
@@ -183,6 +188,7 @@ export const App: React.FC = () => {
               <Route path="certificates" element={<CertificatesPage />} />
               <Route path="experience" element={<ExperiencePage />} />
               <Route path="documents" element={<DocumentVaultPage />} />
+              <Route path="documents/ai-sort" element={<AiSortPage />} />
               <Route path="resumes" element={<ResumesPage />} />
               <Route path="sharing" element={<SharingPage />} />
               <Route path="settings" element={<SettingsPage />} />

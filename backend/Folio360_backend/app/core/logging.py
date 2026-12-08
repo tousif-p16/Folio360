@@ -37,7 +37,10 @@ KEY_VALUE_PATTERN = re.compile(
     r"new_password|current_password|smtp_password|password|"
     r"client_secret|jwt_secret_key|oauth_pkce_encryption_key_previous|oauth_pkce_encryption_key|secret|"
     r"access_token|refresh_token|verification_token|reset_token|id_token|token_hash|token|"
-    r"ai_analyzer_api_key|x-goog-api-key|resend_api_key|api_key|"
+    r"ai_sort_gemini_backup_api_key|ai_sort_gemini_api_key|ai_analyzer_api_key|x-goog-api-key|resend_api_key|api_key|"
+    r"b2_secret_access_key|b2_access_key_id|b2_application_key_id|b2_application_key|"
+    r"tigris_secret_access_key|tigris_access_key_id|"
+    r"s3_secret_access_key|s3_access_key_id|aws_secret_access_key|aws_access_key_id|"
     r"pkce_verifier_encrypted|pkce_verifier|exchange_code_verifier|code_verifier|"
     r"exchange_code|authorization_code|oauth_code|oauth_state|(?<![A-Za-z0-9_-])oauth_nonce|(?<![A-Za-z0-9_-])nonce|"
     r"folio360_oauth_binding|oauth_binding|folio360_oauth_exchange|oauth_exchange|folio360_refresh_token"
@@ -55,6 +58,9 @@ _SENSITIVE_QUERY_PARAM_NAMES: frozenset[str] = frozenset(
         "access_token",
         "refresh_token",
         "error_description",
+        "x-amz-signature",
+        "x-amz-credential",
+        "x-amz-security-token",
     }
 )
 _TRAILING_WRAPPER_RE = re.compile(r'''["'][,}\])]*\Z''')

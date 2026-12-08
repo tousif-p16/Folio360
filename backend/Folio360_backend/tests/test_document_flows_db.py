@@ -1,6 +1,6 @@
 """End-to-end Phase 2 Stage 4 Document Vault upload, metadata, signed URL, security, and linking tests."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import struct
 from unittest.mock import patch
@@ -17,6 +17,7 @@ from app.db.session import build_sessionmaker
 from app.main import create_app
 from app.models.document import Document
 from app.models.user import User
+from app.services.replication_service import process_expired_document_purges
 
 
 def _build_minimal_png() -> bytes:
@@ -215,7 +216,7 @@ def test_document_upload_list_update_signed_preview_download_and_delete(
         tampered_token = prev_path.replace("&disposition=inline", "X&disposition=inline")
         assert client.get(tampered_token).status_code == 403
 
-        # Delete unattached document removes DB row and local file
+        # Delete unattached document revokes API access immediately and retains object until purge_after
         session_factory = build_sessionmaker(db_engine)
         with session_factory() as s:
             storage_key = s.execute(
@@ -225,8 +226,38 @@ def test_document_upload_list_update_signed_preview_download_and_delete(
 
         del_resp = client.delete(f"/api/v1/documents/{doc_id}", headers=headers)
         assert del_resp.status_code == 204
-        assert not (tmp_path / storage_key).exists()
+        assert (tmp_path / storage_key).exists()
         assert client.get(f"/api/v1/documents/{doc_id}", headers=headers).status_code == 404
+        assert client.get(f"/api/v1/documents/{doc_id}/preview", headers=headers).status_code == 404
+        assert client.get("/api/v1/documents", headers=headers).json()["total"] == 1
+
+        with session_factory() as s:
+            soft_doc = s.execute(
+                select(Document).where(Document.id == uuid.UUID(doc_id))
+            ).scalar_one()
+            assert soft_doc.is_deleted is True
+            assert soft_doc.storage_state == "pending_delete"
+            assert soft_doc.deleted_at is not None
+            assert soft_doc.purge_after is not None
+            assert soft_doc.purge_after > soft_doc.deleted_at
+
+            # Simulate elapsed retention period and run purge worker cycle
+            past_deleted = datetime.now(timezone.utc) - timedelta(
+                days=settings.DOCUMENT_DELETE_RETENTION_DAYS + 1
+            )
+            soft_doc.deleted_at = past_deleted
+            soft_doc.purge_after = past_deleted + timedelta(
+                days=settings.DOCUMENT_DELETE_RETENTION_DAYS
+            )
+            s.commit()
+
+            purged = process_expired_document_purges(s, settings=settings)
+            assert purged == 1
+            assert not (tmp_path / storage_key).exists()
+            assert (
+                s.execute(select(Document).where(Document.id == uuid.UUID(doc_id))).scalar_one_or_none()
+                is None
+            )
 
 
 @pytest.mark.db

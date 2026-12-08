@@ -25,6 +25,7 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 opentelemetry-api==1.45.2
 packaging==26.3
+pillow==13.0.0
 pluggy==1.7.0
 psycopg==3.3.9
 psycopg-binary==3.3.9
@@ -34,6 +35,8 @@ pydantic-settings==2.16.3
 pydantic_core==2.50.4
 Pygments==2.21.0
 PyJWT==2.15.1
+pymupdf==2.2
+pytesseract==0.3.13
 pytest==9.2.0
 pytest-mock==3.17.0
 python-dateutil==2.9.0.post0

@@ -36,6 +36,12 @@ DOCUMENT_CATEGORIES: tuple[str, ...] = (
     "project_report",
     "other",
 )
+DOCUMENT_UPLOAD_DESTINATIONS: tuple[str, ...] = (
+    "education",
+    "document_vault",
+    "certificates",
+    "experience",
+)
 DOCUMENT_MIME_TYPES: tuple[str, ...] = (
     "application/pdf",
     "image/jpeg",
@@ -51,6 +57,7 @@ DOCUMENT_PROCESSING_STATUSES: tuple[str, ...] = (
 DOCUMENT_STORAGE_STATES: tuple[str, ...] = (
     "quarantine",
     "trusted",
+    "pending_delete",
     "deleted",
 )
 DOCUMENT_FAILURE_REASONS: tuple[str, ...] = (
@@ -64,6 +71,7 @@ DOCUMENT_FAILURE_REASONS: tuple[str, ...] = (
 DOCUMENT_STORAGE_BACKENDS: tuple[str, ...] = ("local", "s3")
 
 _CATEGORIES_SQL = ", ".join(f"'{cat}'" for cat in DOCUMENT_CATEGORIES)
+_DESTINATIONS_SQL = ", ".join(f"'{dest}'" for dest in DOCUMENT_UPLOAD_DESTINATIONS)
 _MIME_TYPES_SQL = ", ".join(f"'{mime}'" for mime in DOCUMENT_MIME_TYPES)
 _STATUSES_SQL = ", ".join(f"'{st}'" for st in DOCUMENT_PROCESSING_STATUSES)
 _STORAGE_STATES_SQL = ", ".join(f"'{state}'" for state in DOCUMENT_STORAGE_STATES)
@@ -88,6 +96,10 @@ class Document(Base, TimestampMixin):
         CheckConstraint(
             f"category IN ({_CATEGORIES_SQL})",
             name="category_valid",
+        ),
+        CheckConstraint(
+            f"upload_destination IN ({_DESTINATIONS_SQL})",
+            name="upload_destination_valid",
         ),
         CheckConstraint(
             f"mime_type IN ({_MIME_TYPES_SQL})",
@@ -130,14 +142,18 @@ class Document(Base, TimestampMixin):
             name="failure_reason_valid",
         ),
         CheckConstraint(
-            "(processing_status = 'ready' AND storage_state = 'trusted') OR "
-            "(processing_status IN ('pending_scan', 'scanning') AND storage_state = 'quarantine') OR "
-            "(processing_status IN ('rejected', 'scan_failed') AND storage_state IN ('quarantine', 'deleted'))",
+            "(storage_state = 'pending_delete' AND is_deleted IS TRUE AND deleted_at IS NOT NULL AND purge_after IS NOT NULL AND purge_after >= deleted_at) OR "
+            "(storage_state = 'deleted' AND is_deleted IS TRUE AND deleted_at IS NOT NULL AND (purge_after IS NULL OR purge_after >= deleted_at)) OR "
+            "(processing_status = 'ready' AND storage_state = 'trusted' AND is_deleted IS FALSE AND deleted_at IS NULL AND purge_after IS NULL) OR "
+            "(processing_status IN ('pending_scan', 'scanning') AND storage_state = 'quarantine' AND is_deleted IS FALSE AND deleted_at IS NULL AND purge_after IS NULL) OR "
+            "(processing_status IN ('rejected', 'scan_failed') AND storage_state IN ('quarantine', 'deleted') AND is_deleted IS FALSE AND deleted_at IS NULL AND purge_after IS NULL)",
             name="status_storage_consistency",
         ),
         Index("ix_documents_user_id", "user_id"),
+        Index("ix_documents_user_destination", "user_id", "upload_destination"),
         Index("ix_documents_user_created", "user_id", "created_at"),
         Index("ix_documents_processing_status", "processing_status", "updated_at"),
+        Index("ix_documents_pending_purge", "storage_state", "purge_after"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -162,6 +178,12 @@ class Document(Base, TimestampMixin):
     )
     category: Mapped[str] = mapped_column(
         String(32),
+        nullable=False,
+    )
+    upload_destination: Mapped[str] = mapped_column(
+        String(32),
+        default="document_vault",
+        server_default=text("'document_vault'"),
         nullable=False,
     )
     mime_type: Mapped[str] = mapped_column(
@@ -227,6 +249,28 @@ class Document(Base, TimestampMixin):
         default=True,
         server_default=text("true"),
         nullable=False,
+    )
+    primary_provider: Mapped[Optional[str]] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    primary_bucket: Mapped[Optional[str]] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+    is_deleted: Mapped[bool] = mapped_column(
+        Boolean(),
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    purge_after: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     education_links: Mapped[list["EducationDocument"]] = relationship(

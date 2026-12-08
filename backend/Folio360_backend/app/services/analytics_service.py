@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 import uuid
 
-from sqlalchemy import String, func, literal, or_, select, union_all
+from sqlalchemy import String, and_, func, literal, not_, or_, select, union_all
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.certificate import Achievement, Certificate
@@ -51,9 +51,17 @@ def _resolve_first_name(profile: UserProfile | None, user: User) -> str:
 
 def _fetch_dashboard_counts(db: Session, *, user_id: uuid.UUID) -> dict[str, int]:
     """Fetch all portfolio entity counts and pending document reviews in one SQL round-trip."""
+    unstarted_ai_sort_only = and_(
+        DocumentAnalysis.status == "pending",
+        DocumentAnalysis.attempts == 0,
+        DocumentAnalysis.extracted_data.is_(None),
+        DocumentAnalysis.ai_sort_status.is_not(None),
+        DocumentAnalysis.provider_name == "none",
+    )
     pending_analysis_doc_ids = select(DocumentAnalysis.document_id).where(
         DocumentAnalysis.user_id == user_id,
         DocumentAnalysis.status.in_(("pending", "processing")),
+        not_(unstarted_ai_sort_only),
     )
     row = db.execute(
         select(
@@ -62,11 +70,15 @@ def _fetch_dashboard_counts(db: Session, *, user_id: uuid.UUID) -> dict[str, int
             select(func.count()).select_from(Certificate).where(Certificate.user_id == user_id).scalar_subquery().label("certificates"),
             select(func.count()).select_from(Achievement).where(Achievement.user_id == user_id).scalar_subquery().label("achievements"),
             select(func.count()).select_from(Experience).where(Experience.user_id == user_id).scalar_subquery().label("experience"),
-            select(func.count()).select_from(Document).where(Document.user_id == user_id).scalar_subquery().label("documents"),
+            select(func.count()).select_from(Document).where(
+                Document.user_id == user_id,
+                Document.is_deleted.is_(False),
+            ).scalar_subquery().label("documents"),
             select(func.count()).select_from(Education).where(Education.user_id == user_id).scalar_subquery().label("education"),
             select(func.count(Document.id))
             .where(
                 Document.user_id == user_id,
+                Document.is_deleted.is_(False),
                 or_(
                     Document.processing_status.in_(("pending_scan", "scanning")),
                     Document.id.in_(pending_analysis_doc_ids),
@@ -268,9 +280,25 @@ def _build_recent_activity(
             )
         )
 
+    doc_branch = (
+        select(
+            Document.id.label("record_id"),
+            Document.created_at.label("created_at"),
+            Document.updated_at.label("updated_at"),
+            literal("document", String).label("entity_type"),
+            Document.title.label("label"),
+        )
+        .where(
+            Document.user_id == user_id,
+            Document.is_deleted.is_(False),
+        )
+        .order_by(Document.updated_at.desc(), Document.created_at.desc())
+        .limit(_MAX_RECENT_ACTIVITY)
+    )
+
     combined = union_all(
         _recent_branch(Project, user_id, "project", Project.title),
-        _recent_branch(Document, user_id, "document", Document.title),
+        doc_branch,
         _recent_branch(
             Education,
             user_id,

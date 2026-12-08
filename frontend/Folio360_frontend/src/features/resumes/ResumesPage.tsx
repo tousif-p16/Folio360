@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
+import { CategoryDocumentsSection } from '@/features/documents/CategoryDocumentsSection';
 import {
   achievementsService,
   certificatesService,
@@ -524,6 +525,13 @@ export const ResumesPage: React.FC = () => {
           })}
         </div>
       )}
+
+      <CategoryDocumentsSection
+        category="resume"
+        title="Uploaded Resume Files"
+        description="Resume files uploaded to your Document Vault appear here automatically alongside your Resume Studio drafts."
+        emptyMessage="No resume files uploaded yet. Upload a document with category Resume to see it here and in Documents."
+      />
 
       {/* Create New Resume Prompt Modal: Title & Target Role only, then open Studio directly */}
       {showCreateModal && (

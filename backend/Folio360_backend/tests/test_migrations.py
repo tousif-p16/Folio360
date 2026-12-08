@@ -751,7 +751,7 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
         assert edu_fks[0]["referred_table"] == "users"
         assert edu_fks[0]["options"].get("ondelete") == "CASCADE"
 
-        # Verify documents schema (Phase 2 Stage 4 + Stage 5)
+        # Verify documents schema (Phase 2 Stage 4 + Stage 5 + Dual-Cloud 0025)
         doc_cols = {col["name"]: col for col in head_inspector.get_columns("documents")}
         assert set(doc_cols.keys()) == {
             "id",
@@ -766,6 +766,11 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "storage_backend",
             "storage_key",
             "storage_state",
+            "primary_provider",
+            "primary_bucket",
+            "is_deleted",
+            "deleted_at",
+            "purge_after",
             "notes",
             "processing_status",
             "scan_attempts",
@@ -777,6 +782,7 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "updated_at",
         }
         assert doc_cols["storage_state"]["nullable"] is False
+        assert doc_cols["is_deleted"]["nullable"] is False
         assert doc_cols["scan_attempts"]["nullable"] is False
         assert doc_cols["scan_started_at"]["nullable"] is True
         assert doc_cols["scanned_at"]["nullable"] is True
@@ -806,6 +812,7 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "ix_documents_user_id",
             "ix_documents_user_created",
             "ix_documents_processing_status",
+            "ix_documents_pending_purge",
         }.issubset(doc_indexes)
         doc_fks = head_inspector.get_foreign_keys("documents")
         assert len(doc_fks) == 1
@@ -833,7 +840,7 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
         assert ed_fks[("document_id",)]["referred_table"] == "documents"
         assert ed_fks[("document_id",)]["options"].get("ondelete") == "CASCADE"
 
-        # Verify document_analyses schema (Phase 2 Stage 6)
+        # Verify document_analyses schema (Phase 2 Stage 6 + AI Sort 0025 & 0026)
         da_cols = {col["name"]: col for col in head_inspector.get_columns("document_analyses")}
         assert set(da_cols.keys()) == {
             "id",
@@ -852,6 +859,22 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "confidence",
             "uncertain_fields",
             "failure_reason",
+            "suggested_category",
+            "subcategory",
+            "pages_inspected",
+            "needs_review",
+            "confirmed_category",
+            "confirmed_at",
+            "ai_sort_status",
+            "ai_sort_document_type",
+            "ai_sort_provider_name",
+            "ai_sort_model_name",
+            "ai_sort_summary",
+            "ai_sort_data",
+            "ai_sort_confidence",
+            "ai_sort_uncertain_fields",
+            "ai_sort_failure_reason",
+            "ai_sort_completed_at",
             "created_at",
             "updated_at",
         }
@@ -867,11 +890,20 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "ck_document_analyses_uncertain_fields_array",
             "ck_document_analyses_failure_reason_valid",
             "ck_document_analyses_status_result_consistency",
+            "ck_document_analyses_suggested_category_valid",
+            "ck_document_analyses_confirmed_category_valid",
+            "ck_document_analyses_pages_inspected_non_negative",
+            "ck_document_analyses_ai_sort_status_valid",
+            "ck_document_analyses_ai_sort_document_type_valid",
+            "ck_document_analyses_ai_sort_confidence_range",
+            "ck_document_analyses_ai_sort_uncertain_fields_array",
+            "ck_document_analyses_ai_sort_failure_reason_valid",
         }
         da_indexes = {idx["name"] for idx in head_inspector.get_indexes("document_analyses")}
         assert {
             "ix_document_analyses_user_id",
             "ix_document_analyses_status_updated",
+            "ix_document_analyses_needs_review",
         }.issubset(da_indexes)
         da_fks = {
             tuple(fk["constrained_columns"]): fk
@@ -881,6 +913,14 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
         assert da_fks[("document_id",)]["options"].get("ondelete") == "CASCADE"
         assert da_fks[("user_id",)]["referred_table"] == "users"
         assert da_fks[("user_id",)]["options"].get("ondelete") == "CASCADE"
+
+        for phase2_tbl in (
+            "document_replicas",
+            "ai_sort_jobs",
+            "ai_sort_job_items",
+            "storage_recovery_events",
+        ):
+            assert head_inspector.has_table(phase2_tbl) is True
 
         # 5. Reversibility: head -> 0008 -> 0007 -> 0006 -> 0005 -> 0004 -> 0003 -> 0002 -> 0001 -> head -> base -> head -> alembic check
         command.downgrade(cfg, "0008_document_quarantine_scan")

@@ -24,6 +24,10 @@ import { useAuth } from '@/app/AuthContext';
 import { FolioLogo } from '@/design/components/FolioLogo';
 import { ThemeToggle } from '@/design/components/ThemeToggle';
 import { StrandCanvas } from '@/design/strands/StrandCanvas';
+import {
+  AiSortNotificationProvider,
+  AiSortPopdownNotification,
+} from '@/features/documents/AiSortNotificationContext';
 import { resolveAvatarUrl } from '@/features/profile/profileHelpers';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { analyticsService } from '@/services/api';
@@ -134,7 +138,9 @@ export const WorkspaceLayout: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-hidden bg-[var(--bg-main)] text-[var(--text-primary)]">
+    <AiSortNotificationProvider onDashboardRefresh={refetchDashboard}>
+      <div className="min-h-screen flex flex-col overflow-x-hidden bg-[var(--bg-main)] text-[var(--text-primary)]">
+        <AiSortPopdownNotification />
       {/* Top Bar */}
       <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/95 px-4 md:px-8 backdrop-blur-sm">
         <div className="flex items-center gap-2.5">
@@ -381,6 +387,7 @@ export const WorkspaceLayout: React.FC = () => {
           </div>
         </main>
       </div>
-    </div>
+      </div>
+    </AiSortNotificationProvider>
   );
 };

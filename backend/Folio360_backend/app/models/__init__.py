@@ -2,6 +2,7 @@
 
 from app.db.base import Base
 from app.models.account import EmailChangeToken, SecurityAuditEvent
+from app.models.ai_sort_job import AiSortJob, AiSortJobItem
 from app.models.certificate import (
     Achievement,
     AchievementDocument,
@@ -10,6 +11,7 @@ from app.models.certificate import (
 )
 from app.models.document import Document, EducationDocument
 from app.models.document_analysis import DocumentAnalysis
+from app.models.document_replica import DocumentReplica
 from app.models.education import Education
 from app.models.email_verification_token import EmailVerificationToken
 from app.models.experience import Experience, ExperienceDocument, ExperienceSkill
@@ -22,6 +24,7 @@ from app.models.refresh_session import RefreshSession
 from app.models.resume import Resume
 from app.models.sharing import PortfolioViewEvent, ShareLink
 from app.models.skill import Skill
+from app.models.storage_recovery import StorageRecoveryEvent
 from app.models.user import User
 
 __all__ = [
@@ -41,6 +44,10 @@ __all__ = [
     "Document",
     "EducationDocument",
     "DocumentAnalysis",
+    "DocumentReplica",
+    "AiSortJob",
+    "AiSortJobItem",
+    "StorageRecoveryEvent",
     "Project",
     "ProjectImage",
     "GitHubConnection",

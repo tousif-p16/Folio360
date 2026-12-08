@@ -9,7 +9,7 @@ from typing import Literal
 import uuid
 
 from fastapi import UploadFile, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -20,14 +20,22 @@ from app.core.exceptions import (
     ValidationAppError,
 )
 from app.db.base import escape_like
+from app.models.ai_sort_job import AiSortJobItem
 from app.models.certificate import AchievementDocument, Certificate
-from app.models.document import DOCUMENT_CATEGORIES, Document, EducationDocument
+from app.models.document import (
+    DOCUMENT_CATEGORIES,
+    DOCUMENT_UPLOAD_DESTINATIONS,
+    Document,
+    EducationDocument,
+)
+from app.models.document_replica import DocumentReplica
 from app.models.experience import ExperienceDocument
 from app.models.user import User
 from app.schemas.document import (
     DocumentCategory,
     DocumentMimeType,
     DocumentUpdateRequest,
+    DocumentUploadDestination,
     clean_document_notes,
     clean_document_title,
 )
@@ -47,10 +55,13 @@ from app.services.malware_scanner import (
 from app.services.storage_service import (
     LocalFilesystemStorage,
     StorageBackend,
+    build_primary_document_storage,
     build_quarantine_storage_key,
     build_storage_backend,
     build_trusted_storage_key,
+    is_tigris_configured,
     is_trusted_storage_key,
+    resolve_document_storage,
     verify_local_content_token,
 )
 
@@ -145,17 +156,45 @@ def read_bounded_upload(upload_file: UploadFile, *, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def _normalize_category(raw_category: str | None) -> DocumentCategory:
+_DESTINATION_DEFAULT_CATEGORY: dict[DocumentUploadDestination, DocumentCategory] = {
+    "education": "marksheet",
+    "certificates": "certificate",
+    "experience": "other",
+    "document_vault": "other",
+}
+
+
+def _normalize_category(
+    raw_category: str | None,
+    *,
+    default_category: DocumentCategory = "other",
+) -> DocumentCategory:
     if raw_category is None:
-        return "other"
+        return default_category
     cleaned = raw_category.strip().lower()
     if not cleaned:
-        return "other"
+        return default_category
     if cleaned not in DOCUMENT_CATEGORIES:
         raise ValidationAppError(
             message="Invalid document category",
             public_message=f"Category must be one of: {', '.join(DOCUMENT_CATEGORIES)}.",
             details={"field": "category"},
+            error_code="VALIDATION_ERROR",
+        )
+    return cleaned  # type: ignore[return-value]
+
+
+def _normalize_upload_destination(raw_destination: str | None) -> DocumentUploadDestination:
+    if raw_destination is None:
+        return "document_vault"
+    cleaned = raw_destination.strip().lower()
+    if not cleaned:
+        return "document_vault"
+    if cleaned not in DOCUMENT_UPLOAD_DESTINATIONS:
+        raise ValidationAppError(
+            message="Invalid upload destination",
+            public_message=f"Upload destination must be one of: {', '.join(DOCUMENT_UPLOAD_DESTINATIONS)}.",
+            details={"field": "upload_destination"},
             error_code="VALIDATION_ERROR",
         )
     return cleaned  # type: ignore[return-value]
@@ -183,7 +222,10 @@ def _load_document_with_links(
     document_id: uuid.UUID,
     user_id: uuid.UUID | None = None,
 ) -> Document | None:
-    conditions = [Document.id == document_id]
+    conditions = [
+        Document.id == document_id,
+        Document.is_deleted.is_(False),
+    ]
     if user_id is not None:
         conditions.append(Document.user_id == user_id)
     stmt = (
@@ -328,9 +370,15 @@ def process_document_scan(
     expected_sha256 = locked_doc.sha256
     expected_mime = locked_doc.mime_type
     doc_user_id = locked_doc.user_id
+    doc_primary_provider = locked_doc.primary_provider
+    doc_storage_backend = locked_doc.storage_backend
     db.commit()
 
-    backend = storage or build_storage_backend(settings)
+    backend = storage or resolve_document_storage(
+        primary_provider=doc_primary_provider,
+        storage_backend=doc_storage_backend,
+        settings=settings,
+    )
     active_scanner = scanner or build_malware_scanner(settings)
 
     try:
@@ -429,6 +477,25 @@ def process_document_scan(
         ready_doc.storage_key = trusted_key
         ready_doc.scanned_at = datetime.now(timezone.utc)
         ready_doc.failure_reason = None
+        if is_tigris_configured(settings) and settings.TIGRIS_BUCKET_NAME:
+            existing_replica = db.execute(
+                select(DocumentReplica).where(
+                    DocumentReplica.document_id == ready_doc.id,
+                    DocumentReplica.provider == "tigris",
+                )
+            ).scalar_one_or_none()
+            if existing_replica is None:
+                db.add(
+                    DocumentReplica(
+                        document_id=ready_doc.id,
+                        provider="tigris",
+                        bucket=settings.TIGRIS_BUCKET_NAME,
+                        storage_key=trusted_key,
+                        status="pending",
+                        sha256=ready_doc.sha256,
+                        byte_length=ready_doc.size_bytes,
+                    )
+                )
         db.commit()
     except ResourceNotFoundError:
         raise
@@ -488,6 +555,7 @@ def upload_document(
     notes: str | None,
     show_in_education: bool,
     settings: Settings,
+    upload_destination: str | None = None,
     storage: StorageBackend | None = None,
     scanner: MalwareScanner | None = None,
 ) -> Document:
@@ -498,7 +566,11 @@ def upload_document(
         upload_file.filename,
         detected_mime=detected_mime,
     )
-    resolved_category = _normalize_category(category)
+    resolved_destination = _normalize_upload_destination(upload_destination)
+    resolved_category = _normalize_category(
+        category,
+        default_category=_DESTINATION_DEFAULT_CATEGORY[resolved_destination],
+    )
     resolved_title = _derive_title(title, safe_filename=safe_filename)
 
     try:
@@ -518,7 +590,12 @@ def upload_document(
         doc_id,
         namespace=settings.DOCUMENT_QUARANTINE_NAMESPACE,
     )
-    backend = storage or build_storage_backend(settings)
+    if storage is not None:
+        backend = storage
+        primary_provider = "b2" if getattr(backend, "provider_name", None) == "b2" else backend.backend_name
+        primary_bucket = getattr(backend, "_bucket", None) if backend.backend_name == "s3" else None
+    else:
+        backend, primary_provider, primary_bucket = build_primary_document_storage(settings)
 
     backend.put_object(
         storage_key=quarantine_key,
@@ -532,6 +609,7 @@ def upload_document(
         title=resolved_title,
         original_filename=safe_filename,
         category=resolved_category,
+        upload_destination=resolved_destination,
         mime_type=detected_mime,
         size_bytes=len(data),
         page_count=None,
@@ -539,6 +617,8 @@ def upload_document(
         storage_backend=backend.backend_name,
         storage_key=quarantine_key,
         storage_state="quarantine",
+        primary_provider=primary_provider,
+        primary_bucket=primary_bucket,
         notes=resolved_notes,
         processing_status="pending_scan",
         scan_attempts=0,
@@ -642,13 +722,19 @@ def list_documents(
     page_size: int,
     q: str | None = None,
     category: DocumentCategory | None = None,
+    upload_destination: DocumentUploadDestination | None = None,
     uploaded_from: datetime | None = None,
     uploaded_to: datetime | None = None,
 ) -> tuple[list[Document], int, int]:
-    """List paginated documents owned by user_id with optional search/category/date filters."""
-    conditions = [Document.user_id == user_id]
+    """List paginated documents owned by user_id with optional search/category/destination/date filters."""
+    conditions = [
+        Document.user_id == user_id,
+        Document.is_deleted.is_(False),
+    ]
     if category is not None:
         conditions.append(Document.category == category)
+    if upload_destination is not None:
+        conditions.append(Document.upload_destination == upload_destination)
     if uploaded_from is not None:
         conditions.append(Document.created_at >= uploaded_from)
     if uploaded_to is not None:
@@ -721,7 +807,11 @@ def update_document(
     """Partially update metadata for an owned document (file replacement is disallowed)."""
     doc = db.execute(
         select(Document)
-        .where(Document.id == document_id, Document.user_id == user_id)
+        .where(
+            Document.id == document_id,
+            Document.user_id == user_id,
+            Document.is_deleted.is_(False),
+        )
         .with_for_update()
     ).scalar_one_or_none()
     if doc is None:
@@ -736,6 +826,8 @@ def update_document(
         doc.title = payload.title
     if "category" in fields and payload.category is not None:
         doc.category = payload.category
+    if "upload_destination" in fields and payload.upload_destination is not None:
+        doc.upload_destination = payload.upload_destination
     if "notes" in fields:
         doc.notes = payload.notes
     if "show_in_education" in fields and payload.show_in_education is not None:
@@ -771,13 +863,25 @@ def _assert_document_accessible(
     trusted_namespace: str,
     for_content_stream: bool = False,
 ) -> None:
-    """Fail-closed check ensuring only scanned/promoted trusted documents can be accessed."""
+    """Fail-closed check ensuring only active, scanned, trusted documents can be accessed."""
+    if doc.is_deleted or doc.storage_state == "pending_delete":
+        raise ResourceNotFoundError(
+            message=_NOT_FOUND_MESSAGE,
+            public_message=_NOT_FOUND_PUBLIC,
+            error_code=_NOT_FOUND_CODE,
+        )
     if doc.processing_status == "rejected":
         raise AppException(
             message="Access blocked for rejected document",
             status_code=status.HTTP_403_FORBIDDEN,
             public_message="This document was rejected during security scanning and cannot be accessed.",
             error_code="DOCUMENT_REJECTED",
+        )
+    if doc.storage_state == "deleted":
+        raise ResourceNotFoundError(
+            message=_NOT_FOUND_MESSAGE,
+            public_message=_NOT_FOUND_PUBLIC,
+            error_code=_NOT_FOUND_CODE,
         )
     if doc.processing_status == "scan_failed":
         raise AppException(
@@ -825,7 +929,11 @@ def get_document_signed_url(
         doc,
         trusted_namespace=settings.DOCUMENT_TRUSTED_NAMESPACE,
     )
-    backend = storage or build_storage_backend(settings)
+    backend = storage or resolve_document_storage(
+        primary_provider=doc.primary_provider,
+        storage_backend=doc.storage_backend,
+        settings=settings,
+    )
     url, expires_at = backend.generate_signed_url(
         document_id=doc.id,
         storage_key=doc.storage_key,
@@ -863,7 +971,7 @@ def get_local_document_content(
     row = db.execute(
         select(Document, User.is_active)
         .join(User, User.id == Document.user_id)
-        .where(Document.id == document_id)
+        .where(Document.id == document_id, Document.is_deleted.is_(False))
     ).one_or_none()
     if row is None:
         raise ResourceNotFoundError(
@@ -906,10 +1014,15 @@ def delete_document(
     settings: Settings,
     storage: StorageBackend | None = None,
 ) -> None:
-    """Delete an owned document, blocking with 409 DOCUMENT_IN_USE unless force=True."""
+    """Revoke access immediately and place document in recoverable pending_delete retention."""
+    del storage
     doc = db.execute(
         select(Document)
-        .where(Document.id == document_id, Document.user_id == user_id)
+        .where(
+            Document.id == document_id,
+            Document.user_id == user_id,
+            Document.is_deleted.is_(False),
+        )
         .with_for_update()
     ).scalar_one_or_none()
     if doc is None:
@@ -957,17 +1070,64 @@ def delete_document(
             error_code="DOCUMENT_IN_USE",
         )
 
-    storage_key = doc.storage_key
-    storage_backend = doc.storage_backend
-    storage_state = doc.storage_state
-    db.delete(doc)
-    db.commit()
+    if link_count > 0 and force:
+        db.execute(
+            delete(EducationDocument).where(EducationDocument.document_id == document_id)
+        )
+        db.execute(
+            delete(AchievementDocument).where(AchievementDocument.document_id == document_id)
+        )
+        db.execute(
+            delete(ExperienceDocument).where(ExperienceDocument.document_id == document_id)
+        )
+        db.execute(
+            update(Certificate)
+            .where(Certificate.document_id == document_id)
+            .values(document_id=None)
+        )
 
-    if storage_state != "deleted":
-        if storage is not None:
-            storage.delete_object(storage_key=storage_key)
-        elif storage_backend == settings.STORAGE_BACKEND:
-            build_storage_backend(settings).delete_object(storage_key=storage_key)
+    now = datetime.now(timezone.utc)
+    doc.is_deleted = True
+    doc.storage_state = "pending_delete"
+    doc.deleted_at = now
+    doc.purge_after = now + timedelta(days=settings.DOCUMENT_DELETE_RETENTION_DAYS)
+
+    # Completed replicas stay retained for recovery until purge_after; unresolved ones stop replicating.
+    db.execute(
+        update(DocumentReplica)
+        .where(
+            DocumentReplica.document_id == document_id,
+            DocumentReplica.status == "completed",
+        )
+        .values(status="retained", next_retry_at=None, locked_at=None)
+    )
+    db.execute(
+        update(DocumentReplica)
+        .where(
+            DocumentReplica.document_id == document_id,
+            DocumentReplica.status.in_(("pending", "processing", "retrying", "failed")),
+        )
+        .values(
+            status="deleted",
+            next_retry_at=None,
+            locked_at=None,
+            last_error="cancelled_by_document_deletion",
+        )
+    )
+    db.execute(
+        update(AiSortJobItem)
+        .where(
+            AiSortJobItem.document_id == document_id,
+            AiSortJobItem.status.in_(("pending", "retrying")),
+        )
+        .values(
+            status="failed",
+            next_retry_at=None,
+            locked_at=None,
+            last_error="document_deleted",
+        )
+    )
+    db.commit()
 
 
 __all__ = [

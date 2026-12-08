@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
   AlertCircle,
   Check,
@@ -7,6 +8,7 @@ import {
   Loader2,
   Pencil,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -17,6 +19,7 @@ import type {
   Document,
   DocumentCategory,
   DocumentCategoryInfo,
+  DocumentUploadDestination,
 } from '@/types/api';
 import {
   canRescanDocument,
@@ -27,8 +30,10 @@ import {
 } from './DocumentStatusBadge';
 import {
   DOCUMENT_CATEGORY_OPTIONS,
+  DOCUMENT_UPLOAD_DESTINATION_OPTIONS,
   formatDocumentCategory,
   formatFileSize,
+  formatUploadDestination,
 } from './DocumentUploadWidget';
 
 interface DocumentDetailsModalProps {
@@ -39,6 +44,32 @@ interface DocumentDetailsModalProps {
   onUpdated: (updated: Document) => void;
   onDeleted: (documentId: string) => void;
 }
+
+const SortWithAiShortcut: React.FC<{ docId: string; onClose: () => void }> = ({
+  docId,
+  onClose,
+}) => {
+  const inRouter = useInRouterContext();
+  const target = `/workspace/documents/ai-sort?doc=${docId}`;
+  const className =
+    'inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-subtle)] bg-transparent px-4 py-1.5 font-mono text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-secondary)]';
+
+  if (inRouter) {
+    return (
+      <Link to={target} onClick={onClose} className={className}>
+        <Sparkles className="h-3.5 w-3.5" />
+        Sort with AI
+      </Link>
+    );
+  }
+
+  return (
+    <a href={target} onClick={onClose} className={className}>
+      <Sparkles className="h-3.5 w-3.5" />
+      Sort with AI
+    </a>
+  );
+};
 
 const INPUT_CLASS =
   'w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50';
@@ -63,6 +94,8 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<DocumentCategory>('other');
+  const [uploadDestination, setUploadDestination] =
+    useState<DocumentUploadDestination>('document_vault');
   const [notes, setNotes] = useState('');
   const [showInEducation, setShowInEducation] = useState(true);
 
@@ -84,6 +117,7 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
     setEditing(false);
     setTitle(doc.title);
     setCategory(doc.category);
+    setUploadDestination(doc.upload_destination ?? 'document_vault');
     setNotes(doc.notes ?? '');
     setShowInEducation(doc.show_in_education);
     setDeleteStep('idle');
@@ -212,11 +246,15 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
     const patchPayload: {
       title?: string;
       category?: DocumentCategory;
+      upload_destination?: DocumentUploadDestination;
       notes?: string | null;
       show_in_education?: boolean;
     } = {};
     if (trimmedTitle !== doc.title) patchPayload.title = trimmedTitle;
     if (category !== doc.category) patchPayload.category = category;
+    if (uploadDestination !== (doc.upload_destination ?? 'document_vault')) {
+      patchPayload.upload_destination = uploadDestination;
+    }
     const normalizedNotes = notes.trim() || null;
     if (normalizedNotes !== (doc.notes ?? null)) {
       patchPayload.notes = normalizedNotes;
@@ -296,7 +334,7 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-                {formatDocumentCategory(doc.category)} · {formatMimeLabel(doc.mime_type)}
+                {formatDocumentCategory(doc.category)} · {formatUploadDestination(doc.upload_destination)} · {formatMimeLabel(doc.mime_type)}
               </span>
               <DocumentStatusBadge status={doc.processing_status} />
             </div>
@@ -384,6 +422,26 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label htmlFor="doc-edit-destination" className={LABEL_CLASS}>
+                    Upload Destination
+                  </label>
+                  <select
+                    id="doc-edit-destination"
+                    value={uploadDestination}
+                    onChange={(e) =>
+                      setUploadDestination(e.target.value as DocumentUploadDestination)
+                    }
+                    disabled={saving}
+                    className={INPUT_CLASS}
+                  >
+                    {DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div>
@@ -428,6 +486,7 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                     setEditing(false);
                     setTitle(doc.title);
                     setCategory(doc.category);
+                    setUploadDestination(doc.upload_destination ?? 'document_vault');
                     setNotes(doc.notes ?? '');
                     setShowInEducation(doc.show_in_education);
                   }}
@@ -605,6 +664,7 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                   )}
                   Download
                 </PillButton>
+                <SortWithAiShortcut docId={doc.id} onClose={onClose} />
               </>
             )}
 

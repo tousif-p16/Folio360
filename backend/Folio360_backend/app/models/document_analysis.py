@@ -6,6 +6,7 @@ from typing import Any, Optional
 import uuid
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -22,6 +23,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
+from app.models.document import DOCUMENT_CATEGORIES
 
 ANALYSIS_STATUSES: tuple[str, ...] = (
     "pending",
@@ -32,6 +34,10 @@ ANALYSIS_STATUSES: tuple[str, ...] = (
 ANALYZED_DOCUMENT_TYPES: tuple[str, ...] = (
     "marksheet",
     "certificate",
+    "academic",
+    "professional",
+    "identity",
+    "project",
     "other",
 )
 ANALYSIS_FAILURE_REASONS: tuple[str, ...] = (
@@ -46,6 +52,8 @@ ANALYSIS_FAILURE_REASONS: tuple[str, ...] = (
 
 _ANALYSIS_STATUSES_SQL = ", ".join(f"'{s}'" for s in ANALYSIS_STATUSES)
 _DOC_TYPES_SQL = ", ".join(f"'{t}'" for t in ANALYZED_DOCUMENT_TYPES)
+_AI_SORT_TYPES_SQL = "'academic', 'certificate', 'professional', 'identity', 'project', 'other'"
+_VAULT_CATEGORIES_SQL = ", ".join(f"'{c}'" for c in DOCUMENT_CATEGORIES)
 _FAILURE_REASONS_SQL = ", ".join(f"'{r}'" for r in ANALYSIS_FAILURE_REASONS)
 
 
@@ -85,8 +93,41 @@ class DocumentAnalysis(Base, TimestampMixin):
             "(status IN ('pending', 'processing') AND failure_reason IS NULL)",
             name="status_result_consistency",
         ),
+        CheckConstraint(
+            f"suggested_category IS NULL OR suggested_category IN ({_VAULT_CATEGORIES_SQL})",
+            name="suggested_category_valid",
+        ),
+        CheckConstraint(
+            f"confirmed_category IS NULL OR confirmed_category IN ({_VAULT_CATEGORIES_SQL})",
+            name="confirmed_category_valid",
+        ),
+        CheckConstraint(
+            "pages_inspected IS NULL OR pages_inspected >= 0",
+            name="pages_inspected_non_negative",
+        ),
+        CheckConstraint(
+            f"ai_sort_status IS NULL OR ai_sort_status IN ({_ANALYSIS_STATUSES_SQL})",
+            name="ai_sort_status_valid",
+        ),
+        CheckConstraint(
+            f"ai_sort_document_type IS NULL OR ai_sort_document_type IN ({_AI_SORT_TYPES_SQL})",
+            name="ai_sort_document_type_valid",
+        ),
+        CheckConstraint(
+            "ai_sort_confidence IS NULL OR (ai_sort_confidence >= 0 AND ai_sort_confidence <= 1)",
+            name="ai_sort_confidence_range",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(ai_sort_uncertain_fields) = 'array'",
+            name="ai_sort_uncertain_fields_array",
+        ),
+        CheckConstraint(
+            f"ai_sort_failure_reason IS NULL OR ai_sort_failure_reason IN ({_FAILURE_REASONS_SQL})",
+            name="ai_sort_failure_reason_valid",
+        ),
         Index("ix_document_analyses_user_id", "user_id"),
         Index("ix_document_analyses_status_updated", "status", "updated_at"),
+        Index("ix_document_analyses_needs_review", "user_id", "needs_review"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -164,6 +205,74 @@ class DocumentAnalysis(Base, TimestampMixin):
     )
     failure_reason: Mapped[Optional[str]] = mapped_column(
         String(64),
+        nullable=True,
+    )
+    suggested_category: Mapped[Optional[str]] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    subcategory: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    pages_inspected: Mapped[Optional[int]] = mapped_column(
+        SmallInteger(),
+        nullable=True,
+    )
+    needs_review: Mapped[bool] = mapped_column(
+        Boolean(),
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
+    confirmed_category: Mapped[Optional[str]] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    confirmed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    ai_sort_status: Mapped[Optional[str]] = mapped_column(
+        String(24),
+        nullable=True,
+    )
+    ai_sort_document_type: Mapped[Optional[str]] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    ai_sort_provider_name: Mapped[Optional[str]] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    ai_sort_model_name: Mapped[Optional[str]] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+    ai_sort_summary: Mapped[Optional[str]] = mapped_column(
+        Text(),
+        nullable=True,
+    )
+    ai_sort_data: Mapped[Optional[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=True,
+    )
+    ai_sort_confidence: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(precision=4, scale=3),
+        nullable=True,
+    )
+    ai_sort_uncertain_fields: Mapped[list[str]] = mapped_column(
+        JSONB,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+        nullable=False,
+    )
+    ai_sort_failure_reason: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    ai_sort_completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
         nullable=True,
     )
 

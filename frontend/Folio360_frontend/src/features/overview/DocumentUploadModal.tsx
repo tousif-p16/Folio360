@@ -76,18 +76,32 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
         </div>
 
         <div className="overflow-y-auto px-6 py-5">
-          <DocumentUploadWidget onUploaded={onUploaded} />
+          <DocumentUploadWidget
+            onUploaded={onUploaded}
+            showAiSortOption
+            onAiSortBatchStarted={onClose}
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40 px-6 py-3.5">
-          <Link
-            to="/workspace/documents"
-            onClick={onClose}
-            className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
-            Open Document Vault
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              to="/workspace/documents"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              Open Document Vault
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+            <Link
+              to="/workspace/documents/ai-sort"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 font-mono text-xs text-[var(--accent)] hover:opacity-80"
+            >
+              Open AI Sort
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
           <PillButton variant="secondary" size="sm" onClick={onClose}>
             Close
           </PillButton>

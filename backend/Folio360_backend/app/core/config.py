@@ -5,6 +5,7 @@ from functools import lru_cache
 import ipaddress
 import json
 import os
+from pathlib import Path
 import re
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -151,7 +152,7 @@ class Settings(BaseSettings):
     """Folio360 application configuration settings."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(Path(__file__).resolve().parents[2] / ".env"), ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=True,
@@ -275,6 +276,7 @@ class Settings(BaseSettings):
 
     # Phase 2 Stage 4: Document Vault & Storage Configuration
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
+    ALLOW_LOCAL_STORAGE_IN_STAGING: bool = False
     DOCUMENT_LOCAL_STORAGE_DIR: str = "/tmp/folio360_documents"
     DOCUMENT_MAX_SIZE_BYTES: int = Field(
         default=10 * 1024 * 1024,
@@ -305,6 +307,7 @@ class Settings(BaseSettings):
     DOCUMENT_SCAN_MAX_RETRIES: int = Field(default=3, ge=1, le=10)
     DOCUMENT_SCAN_STALE_SECONDS: int = Field(default=300, ge=30, le=3600)
     DOCUMENT_REJECTED_RETENTION_POLICY: Literal["delete", "retain_quarantine"] = "delete"
+    DOCUMENT_DELETE_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
 
     # Phase 2 Stage 6: AI Analyzer
     AI_ANALYZER_PROVIDER: Literal["none", "gemini", "mock"] = "none"
@@ -320,6 +323,43 @@ class Settings(BaseSettings):
     )
     AI_ANALYZER_PROCESSING_MODE: Literal["inline", "deferred"] = "inline"
     AI_ANALYZER_STALE_SECONDS: int = Field(default=300, ge=30, le=3600)
+
+    # Phase 1 Dual-Cloud Storage: Backblaze B2 (Primary) & Tigris (Secondary Replica)
+    B2_ENDPOINT_URL: str | None = None
+    B2_BUCKET_NAME: str | None = None
+    B2_REGION: str = "us-west-004"
+    B2_ACCESS_KEY_ID: SecretStr | None = None
+    B2_SECRET_ACCESS_KEY: SecretStr | None = None
+    B2_FORCE_PATH_STYLE: bool = True
+    B2_MAX_POOL_CONNECTIONS: int = Field(default=50, ge=1, le=500)
+    B2_CONNECT_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0.0, le=60.0)
+    B2_READ_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0.0, le=300.0)
+
+    TIGRIS_ENDPOINT_URL: str | None = None
+    TIGRIS_BUCKET_NAME: str | None = None
+    TIGRIS_REGION: str = "auto"
+    TIGRIS_ACCESS_KEY_ID: SecretStr | None = None
+    TIGRIS_SECRET_ACCESS_KEY: SecretStr | None = None
+    TIGRIS_FORCE_PATH_STYLE: bool = False
+    TIGRIS_MAX_POOL_CONNECTIONS: int = Field(default=25, ge=1, le=500)
+    TIGRIS_CONNECT_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0.0, le=60.0)
+    TIGRIS_READ_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0.0, le=300.0)
+
+    # Phase 1 AI Sort: Isolated Gemini Configuration (never falls back to AI_ANALYZER_API_KEY)
+    # Verified GA Flash model on ai.google.dev/gemini-api/docs/models (2026-12-07):
+    # supports multimodal inputs + generationConfig.responseSchema via v1beta :generateContent.
+    AI_SORT_PROVIDER: Literal["none", "gemini", "mock"] = "none"
+    AI_SORT_GEMINI_API_KEY: SecretStr | None = None
+    AI_SORT_GEMINI_BACKUP_API_KEY: SecretStr | None = None
+    AI_SORT_GEMINI_MODEL: str = "gemini-3.8-flash"
+    AI_SORT_GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com"
+    AI_SORT_TIMEOUT_SECONDS: float = Field(default=30.0, gt=1.0, le=120.0)
+    AI_SORT_MAX_RETRIES: int = Field(default=3, ge=1, le=10)
+    AI_SORT_MAX_PAGES_PER_DOC: int = Field(default=3, ge=1, le=20)
+    AI_SORT_MAX_REQUESTS_PER_DOC: int = Field(default=3, ge=1, le=20)
+    AI_SORT_BATCH_MAX_DOCS: int = Field(default=20, ge=1, le=100)
+    AI_SORT_IMAGE_MAX_DIM_PX: int = Field(default=1600, ge=512, le=4096)
+    AI_SORT_IMAGE_JPEG_QUALITY: int = Field(default=85, ge=40, le=95)
 
     @property
     def oauth_enabled(self) -> bool:
@@ -526,7 +566,13 @@ class Settings(BaseSettings):
         "DOCUMENT_SIGNING_SECRET",
         "S3_ACCESS_KEY_ID",
         "S3_SECRET_ACCESS_KEY",
+        "B2_ACCESS_KEY_ID",
+        "B2_SECRET_ACCESS_KEY",
+        "TIGRIS_ACCESS_KEY_ID",
+        "TIGRIS_SECRET_ACCESS_KEY",
         "AI_ANALYZER_API_KEY",
+        "AI_SORT_GEMINI_API_KEY",
+        "AI_SORT_GEMINI_BACKUP_API_KEY",
         mode="before",
     )
     @classmethod
@@ -544,7 +590,15 @@ class Settings(BaseSettings):
             return None
         return SecretStr(raw)
 
-    @field_validator("S3_ENDPOINT_URL", "S3_BUCKET_NAME", mode="before")
+    @field_validator(
+        "S3_ENDPOINT_URL",
+        "S3_BUCKET_NAME",
+        "B2_ENDPOINT_URL",
+        "B2_BUCKET_NAME",
+        "TIGRIS_ENDPOINT_URL",
+        "TIGRIS_BUCKET_NAME",
+        mode="before",
+    )
     @classmethod
     def normalize_optional_s3_strings(cls, value: Any) -> str | None:
         """Normalize blank optional S3 settings to None."""
@@ -555,7 +609,16 @@ class Settings(BaseSettings):
         cleaned = value.strip().rstrip("/")
         return cleaned or None
 
-    @field_validator("DOCUMENT_LOCAL_STORAGE_DIR", "S3_REGION", "CLAMAV_HOST", "AI_ANALYZER_MODEL", "GITHUB_PORTFOLIO_SCOPE")
+    @field_validator(
+        "DOCUMENT_LOCAL_STORAGE_DIR",
+        "S3_REGION",
+        "B2_REGION",
+        "TIGRIS_REGION",
+        "CLAMAV_HOST",
+        "AI_ANALYZER_MODEL",
+        "AI_SORT_GEMINI_MODEL",
+        "GITHUB_PORTFOLIO_SCOPE",
+    )
     @classmethod
     def validate_non_empty_storage_setting(cls, value: str) -> str:
         cleaned = value.strip()
@@ -563,21 +626,38 @@ class Settings(BaseSettings):
             raise ValueError("Configuration value must not be blank")
         return cleaned
 
-    @field_validator("AI_ANALYZER_BASE_URL")
+    @field_validator("AI_ANALYZER_BASE_URL", "AI_SORT_GEMINI_BASE_URL")
     @classmethod
     def validate_ai_analyzer_base_url(cls, value: str) -> str:
-        """Validate AI_ANALYZER_BASE_URL as a clean http/https base URL without credentials."""
+        """Validate AI base URLs as clean http/https URLs without credentials."""
         cleaned = value.strip().rstrip("/")
         if not cleaned or any(ch.isspace() for ch in cleaned):
-            raise ValueError("AI_ANALYZER_BASE_URL must not be empty or contain whitespace")
+            raise ValueError("AI base URL must not be empty or contain whitespace")
         parts = urlsplit(cleaned)
         if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
-            raise ValueError("AI_ANALYZER_BASE_URL must use http:// or https:// with a host")
+            raise ValueError("AI base URL must use http:// or https:// with a host")
         if parts.username is not None or parts.password is not None:
-            raise ValueError("AI_ANALYZER_BASE_URL must not contain credentials")
+            raise ValueError("AI base URL must not contain credentials")
         if parts.query or parts.fragment:
-            raise ValueError("AI_ANALYZER_BASE_URL must not contain query or fragment")
+            raise ValueError("AI base URL must not contain query or fragment")
         return cleaned
+
+    @field_validator("B2_ENDPOINT_URL", "TIGRIS_ENDPOINT_URL")
+    @classmethod
+    def validate_optional_cloud_storage_endpoint(cls, value: str | None) -> str | None:
+        """Validate optional B2/Tigris endpoint URLs when configured."""
+        if value is None:
+            return None
+        if any(ch.isspace() for ch in value):
+            raise ValueError("Cloud storage endpoint URL must not contain whitespace")
+        parts = urlsplit(value)
+        if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
+            raise ValueError("Cloud storage endpoint URL must use http:// or https:// with a host")
+        if parts.username is not None or parts.password is not None:
+            raise ValueError("Cloud storage endpoint URL must not contain credentials")
+        if parts.query or parts.fragment:
+            raise ValueError("Cloud storage endpoint URL must not contain query or fragment")
+        return value
 
     @field_validator("DOCUMENT_QUARANTINE_NAMESPACE", "DOCUMENT_TRUSTED_NAMESPACE")
     @classmethod
@@ -1098,6 +1178,23 @@ class Settings(BaseSettings):
                         f"TRUSTED_PROXY_IPS entry {entry!r} is not a valid IP address or CIDR"
                     ) from exc
 
+        require_durable_b2 = (
+            self.ENVIRONMENT == "production"
+            or (self.ENVIRONMENT == "staging" and not self.ALLOW_LOCAL_STORAGE_IN_STAGING)
+        )
+        if require_durable_b2:
+            if (
+                not self.B2_BUCKET_NAME
+                or not self.B2_REGION.strip()
+                or not self.B2_ENDPOINT_URL
+                or self.B2_ACCESS_KEY_ID is None
+                or self.B2_SECRET_ACCESS_KEY is None
+            ):
+                raise RuntimeError(
+                    "Backblaze B2 primary storage (B2_ENDPOINT_URL, B2_BUCKET_NAME, B2_REGION, "
+                    "B2_ACCESS_KEY_ID, B2_SECRET_ACCESS_KEY) must be configured in production and staging"
+                )
+
         if self.STORAGE_BACKEND == "s3":
             if not self.S3_BUCKET_NAME:
                 raise RuntimeError("S3_BUCKET_NAME must be configured when STORAGE_BACKEND is 's3'")
@@ -1134,6 +1231,43 @@ class Settings(BaseSettings):
                 raise RuntimeError(
                     "AI_ANALYZER_BASE_URL must use https:// in production or staging"
                 )
+
+        if self.AI_SORT_PROVIDER == "mock":
+            raise RuntimeError(
+                "AI_SORT_PROVIDER='mock' is forbidden when ENVIRONMENT is production or staging"
+            )
+        if self.AI_SORT_PROVIDER == "gemini":
+            if self.AI_SORT_GEMINI_API_KEY is None:
+                raise RuntimeError(
+                    "AI_SORT_GEMINI_API_KEY must be configured when AI_SORT_PROVIDER is 'gemini'"
+                )
+            if urlsplit(self.AI_SORT_GEMINI_BASE_URL).scheme.lower() != "https":
+                raise RuntimeError(
+                    "AI_SORT_GEMINI_BASE_URL must use https:// in production or staging"
+                )
+
+        for label, endpoint in (
+            ("B2_ENDPOINT_URL", self.B2_ENDPOINT_URL),
+            ("TIGRIS_ENDPOINT_URL", self.TIGRIS_ENDPOINT_URL),
+        ):
+            if endpoint is not None:
+                endpoint_parts = urlsplit(endpoint)
+                if endpoint_parts.scheme.lower() != "https" or not endpoint_parts.hostname:
+                    raise RuntimeError(
+                        f"{label} must use https:// with a valid hostname in production or staging"
+                    )
+
+        tigris_values = (
+            self.TIGRIS_ENDPOINT_URL,
+            self.TIGRIS_BUCKET_NAME,
+            self.TIGRIS_ACCESS_KEY_ID,
+            self.TIGRIS_SECRET_ACCESS_KEY,
+        )
+        if any(v is not None for v in tigris_values) and not all(v is not None for v in tigris_values):
+            raise RuntimeError(
+                "Partial Tigris configuration detected: TIGRIS_ENDPOINT_URL, TIGRIS_BUCKET_NAME, "
+                "TIGRIS_ACCESS_KEY_ID, and TIGRIS_SECRET_ACCESS_KEY must all be set together"
+            )
 
 
 @lru_cache

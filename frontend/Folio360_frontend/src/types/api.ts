@@ -66,6 +66,16 @@ export type ApiErrorCode =
   | 'ANALYSIS_RETRIES_EXHAUSTED'
   | 'ANALYSIS_INPUT_TOO_LARGE'
   | 'AI_ANALYZER_NOT_CONFIGURED'
+  | 'AI_SORT_NOT_CONFIGURED'
+  | 'AI_SORT_JOB_NOT_FOUND'
+  | 'BATCH_TOO_LARGE'
+  | 'UNSUPPORTED_DOCUMENT_TYPE'
+  | 'DOCUMENT_TOO_LARGE_FOR_AI'
+  | 'ALREADY_CONFIRMED'
+  | 'OVERLAPPING_AI_SORT_JOB'
+  | 'ANALYSIS_NOT_COMPLETED'
+  | 'CONFIRMATION_CONFLICT'
+  | 'DOCUMENT_INTEGRITY_ERROR'
   | 'RATE_LIMITED'
   | 'INTERNAL_ERROR'
   | 'AI_UNAVAILABLE'
@@ -799,6 +809,12 @@ export type DocumentCategory =
   | 'project_report'
   | 'other';
 
+export type DocumentUploadDestination =
+  | 'education'
+  | 'document_vault'
+  | 'certificates'
+  | 'experience';
+
 export type DocumentMimeType = 'application/pdf' | 'image/jpeg' | 'image/png';
 
 export type DocumentProcessingStatus =
@@ -833,6 +849,7 @@ export interface Document {
   title: string;
   original_filename: string;
   category: DocumentCategory;
+  upload_destination?: DocumentUploadDestination;
   mime_type: DocumentMimeType;
   size_bytes: number;
   page_count: number | null;
@@ -929,6 +946,117 @@ export interface DocumentAnalysisResponse {
   completed_at: Timestamp | null;
   created_at: Timestamp;
   updated_at: Timestamp;
+}
+
+/* --- 5.12b AI Sort (/ai-sort) --- */
+
+export type AiSortBroadType =
+  | 'academic'
+  | 'certificate'
+  | 'professional'
+  | 'identity'
+  | 'project'
+  | 'other';
+
+export type AiSortJobStatus =
+  | 'pending'
+  | 'processing'
+  | 'completed'
+  | 'partial_failure'
+  | 'failed';
+
+export type AiSortItemStatus =
+  | 'pending'
+  | 'processing'
+  | 'retrying'
+  | 'completed'
+  | 'failed';
+
+export type AiSortResultStatus = 'pending' | 'processing' | 'completed' | 'failed';
+
+export interface AiSortPageEvidence {
+  page_number: number;
+  source: 'embedded_text' | 'vision' | 'ocr';
+  fields: string[];
+}
+
+export interface AiSortExtractedData {
+  document_type: AiSortBroadType;
+  subcategory: string | null;
+  confidence: number | null;
+  needs_more_pages: boolean;
+  needs_review: boolean;
+  summary: string;
+  extracted_metadata: Record<string, unknown>;
+  uncertain_fields: string[];
+  page_evidence: AiSortPageEvidence[];
+  is_verified: false;
+}
+
+export interface AiSortBatchCreateRequest {
+  document_ids: UUID[];
+  allow_reclassify?: boolean;
+}
+
+export interface AiSortConfirmItemRequest {
+  document_id: UUID;
+  category: DocumentCategory;
+}
+
+export interface AiSortConfirmBatchRequest {
+  confirmations: AiSortConfirmItemRequest[];
+  allow_recategorize?: boolean;
+}
+
+export interface AiSortJobItemResponse {
+  id: UUID;
+  job_id: UUID;
+  document_id: UUID;
+  status: AiSortItemStatus;
+  attempt_count: number;
+  last_error: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface AiSortJobResponse {
+  id: UUID;
+  user_id: UUID;
+  status: AiSortJobStatus;
+  total_documents: number;
+  completed_documents: number;
+  failed_documents: number;
+  allow_reclassify: boolean;
+  started_at: Timestamp | null;
+  completed_at: Timestamp | null;
+  error_message: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  items: AiSortJobItemResponse[];
+}
+
+export interface AiSortResultResponse {
+  id: UUID;
+  document_id: UUID;
+  status: AiSortResultStatus;
+  document_type: AiSortBroadType | string | null;
+  subcategory: string | null;
+  suggested_category: DocumentCategory | null;
+  confirmed_category: DocumentCategory | null;
+  confirmed_at: Timestamp | null;
+  pages_inspected: number | null;
+  needs_review: boolean;
+  is_verified: false;
+  provider_name: string;
+  model_name: string;
+  summary: string | null;
+  extracted_data: AiSortExtractedData | Record<string, unknown> | null;
+  confidence: number | null;
+  uncertain_fields: string[];
+  failure_reason: AnalysisFailureReason | string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  completed_at: Timestamp | null;
 }
 
 /* --- 5.13 Resume Studio (/resumes) --- */

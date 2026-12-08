@@ -152,6 +152,11 @@ def test_deployment_aware_cookie_and_production_config_validation() -> None:
         COOKIE_DEPLOYMENT_MODE="same_site",
         REFRESH_COOKIE_SECURE=True,
         REFRESH_COOKIE_SAMESITE="lax",
+        B2_ENDPOINT_URL="https://s3.us-west-004.backblazeb2.com",
+        B2_BUCKET_NAME="folio360-prod-b2",
+        B2_REGION="us-west-004",
+        B2_ACCESS_KEY_ID="b2-key-id",
+        B2_SECRET_ACCESS_KEY="b2-secret-key",
     )
     same_site_prod.validate_runtime_requirements()
 
@@ -171,6 +176,11 @@ def test_deployment_aware_cookie_and_production_config_validation() -> None:
         REFRESH_COOKIE_SECURE=True,
         REFRESH_COOKIE_SAMESITE="none",
         REFRESH_COOKIE_DOMAIN=None,
+        B2_ENDPOINT_URL="https://s3.us-west-004.backblazeb2.com",
+        B2_BUCKET_NAME="folio360-prod-b2",
+        B2_REGION="us-west-004",
+        B2_ACCESS_KEY_ID="b2-key-id",
+        B2_SECRET_ACCESS_KEY="b2-secret-key",
     )
     cross_site_prod.validate_runtime_requirements()
 
@@ -370,6 +380,11 @@ def test_production_email_from_address_validation() -> None:
         "FRONTEND_BASE_URL": "https://app.folio360.com",
         "CORS_ORIGINS": ["https://app.folio360.com"],
         "REFRESH_COOKIE_SECURE": True,
+        "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+        "B2_BUCKET_NAME": "folio360-prod-b2",
+        "B2_REGION": "us-west-004",
+        "B2_ACCESS_KEY_ID": "b2-key-id",
+        "B2_SECRET_ACCESS_KEY": "b2-secret-key",
     }
 
     # Production rejects default .local sender

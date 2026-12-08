@@ -1,0 +1,194 @@
+networks:
+  folio360_net:
+    name: folio360_net
+    driver: bridge
+
+volumes:
+  folio360_pg_dev_data:
+    name: folio360_pg_dev_data
+  folio360_local_storage:
+    name: folio360_local_storage
+  folio360_clamav_db:
+    name: folio360_clamav_db
+
+services:
+  db:
+    image: postgres:17
+    container_name: folio360_db_dev
+    restart: unless-stopped
+    command: ["postgres", "-c", "password_encryption=scram-sha-256"]
+    ports:
+      - "127.0.0.1:5433:5432"
+    env_file:
+      - ./backend/Folio360_backend/.env
+    environment:
+      POSTGRES_USER: ${POSTGRES_DEV_ADMIN_USER:-folio360_dev_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_DEV_ADMIN_PASSWORD:-folio360_dev_admin_pass}
+      POSTGRES_DB: ${POSTGRES_DEV_DB:-folio360_dev}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256 --encoding=UTF8"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      MIGRATOR_DB_USER: ${POSTGRES_DEV_MIGRATOR_USER:-folio360_dev_migrator}
+      MIGRATOR_DB_PASSWORD: ${POSTGRES_DEV_MIGRATOR_PASSWORD:-folio360_dev_migrator_pass}
+      APP_DB_USER: ${POSTGRES_DEV_APP_USER:-folio360_dev_app}
+      APP_DB_PASSWORD: ${POSTGRES_DEV_APP_PASSWORD:-folio360_dev_app_pass}
+    volumes:
+      - folio360_pg_dev_data:/var/lib/postgresql/data
+      - ./backend/Folio360_backend/docker/postgres/init-least-privilege.sh:/docker-entrypoint-initdb.d/init-least-privilege.sh:ro
+    networks:
+      - folio360_net
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"',
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  migrator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./backend/Folio360_backend/.env
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_DEV_MIGRATOR_USER:-folio360_dev_migrator}:${POSTGRES_DEV_MIGRATOR_PASSWORD:-folio360_dev_migrator_pass}@db:5432/${POSTGRES_DEV_DB:-folio360_dev}
+    networks:
+      - folio360_net
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+
+  web:
+    image: folio360-unified:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: folio360_web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: ./backend/Folio360_backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_DEV_APP_USER:-folio360_dev_app}:${POSTGRES_DEV_APP_PASSWORD:-folio360_dev_app_pass}@db:5432/${POSTGRES_DEV_DB:-folio360_dev}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://127.0.0.1:8000}
+      BACKEND_BASE_URL: ${BACKEND_BASE_URL:-http://127.0.0.1:8000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:8000","http://127.0.0.1:8000","http://localhost:5173","http://127.0.0.1:5173"]}
+      OAUTH_ALLOWED_WEB_REDIRECT_URIS: ${OAUTH_ALLOWED_WEB_REDIRECT_URIS:-["http://localhost:8000/auth/oauth/callback","http://127.0.0.1:8000/auth/oauth/callback"]}
+      DOCUMENT_LOCAL_STORAGE_DIR: /tmp/folio360_documents
+    volumes:
+      - folio360_local_storage:/tmp/folio360_documents
+    networks:
+      - folio360_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  storage_worker:
+    image: folio360-unified:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: folio360_storage_worker
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    env_file:
+      - path: ./backend/Folio360_backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_DEV_APP_USER:-folio360_dev_app}:${POSTGRES_DEV_APP_PASSWORD:-folio360_dev_app_pass}@db:5432/${POSTGRES_DEV_DB:-folio360_dev}
+      DOCUMENT_LOCAL_STORAGE_DIR: /tmp/folio360_documents
+    volumes:
+      - folio360_local_storage:/tmp/folio360_documents
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    command: ["python", "-m", "app.worker"]
+
+  ai_sort_worker:
+    image: folio360-unified:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: folio360_ai_sort_worker
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    env_file:
+      - path: ./backend/Folio360_backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_DEV_APP_USER:-folio360_dev_app}:${POSTGRES_DEV_APP_PASSWORD:-folio360_dev_app_pass}@db:5432/${POSTGRES_DEV_DB:-folio360_dev}
+      DOCUMENT_LOCAL_STORAGE_DIR: /tmp/folio360_documents
+    volumes:
+      - folio360_local_storage:/tmp/folio360_documents
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.ai_sort_worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    command: ["python", "-m", "app.ai_sort_worker"]
+
+  clamd:
+    image: clamav/clamav:stable
+    container_name: folio360_clamd
+    profiles: ["security", "clamav"]
+    restart: unless-stopped
+    # Never expose clamd port 3310 publicly; reachable only on internal folio360_net.
+    volumes:
+      - folio360_clamav_db:/var/lib/clamav
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  redis:
+    image: redis:7-alpine
+    container_name: folio360_redis
+    profiles: ["redis", "multiworker"]
+    restart: unless-stopped
+    networks:
+      - folio360_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

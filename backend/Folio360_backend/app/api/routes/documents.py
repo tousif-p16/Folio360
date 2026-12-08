@@ -27,6 +27,7 @@ from app.schemas.document import (
     DocumentPreviewUrlResponse,
     DocumentResponse,
     DocumentUpdateRequest,
+    DocumentUploadDestination,
     DocumentUploadResponse,
 )
 from app.services import document_service
@@ -82,6 +83,7 @@ def _to_document_response(doc: Document) -> DocumentResponse:
         title=doc.title,
         original_filename=doc.original_filename,
         category=doc.category,  # type: ignore[arg-type]
+        upload_destination=getattr(doc, "upload_destination", "document_vault"),  # type: ignore[arg-type]
         mime_type=doc.mime_type,  # type: ignore[arg-type]
         size_bytes=doc.size_bytes,
         page_count=doc.page_count,
@@ -132,7 +134,8 @@ def list_document_categories(
 )
 def upload_document(
     file: UploadFile = File(...),
-    category: str | None = Form(default="other"),
+    category: str | None = Form(default=None),
+    upload_destination: str | None = Form(default=None),
     title: str | None = Form(default=None),
     notes: str | None = Form(default=None),
     show_in_education: bool = Form(default=True),
@@ -146,6 +149,7 @@ def upload_document(
         user_id=current_user.id,
         upload_file=file,
         category=category,
+        upload_destination=upload_destination,
         title=title,
         notes=notes,
         show_in_education=show_in_education,
@@ -161,6 +165,9 @@ def upload_document(
     "",
     response_model=DocumentListResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(rate_limit_dependency("documents:list", limit=180, window_seconds=900))
+    ],
     summary="List the authenticated user's uploaded documents",
 )
 def list_my_documents(
@@ -168,6 +175,7 @@ def list_my_documents(
     page_size: int = Query(default=100, ge=1, le=200, description="Items per page."),
     q: str | None = Query(default=None, max_length=200),
     category: DocumentCategory | None = Query(default=None),
+    upload_destination: DocumentUploadDestination | None = Query(default=None),
     uploaded_from: datetime | None = Query(default=None),
     uploaded_to: datetime | None = Query(default=None),
     current_user: User = Depends(get_current_verified_user),
@@ -181,6 +189,7 @@ def list_my_documents(
         page_size=page_size,
         q=q,
         category=category,
+        upload_destination=upload_destination,
         uploaded_from=uploaded_from,
         uploaded_to=uploaded_to,
     )
@@ -197,6 +206,9 @@ def list_my_documents(
     "/{document_id}",
     response_model=DocumentResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(rate_limit_dependency("documents:get", limit=180, window_seconds=900))
+    ],
     summary="Get metadata for one document owned by the authenticated user",
 )
 def get_my_document(

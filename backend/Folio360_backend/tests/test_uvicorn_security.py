@@ -62,6 +62,11 @@ def _make_prod_settings(
         RATE_LIMIT_REDIS_URL=rate_limit_redis_url,
         PROXY_HEADERS_ENABLED=proxy_headers_enabled,
         TRUSTED_PROXY_IPS=trusted_proxy_ips if trusted_proxy_ips is not None else [],
+        B2_ENDPOINT_URL="https://s3.us-west-004.backblazeb2.com",
+        B2_BUCKET_NAME="folio360-prod-b2",
+        B2_REGION="us-west-004",
+        B2_ACCESS_KEY_ID="b2-key-id",
+        B2_SECRET_ACCESS_KEY="b2-secret-key",
     )
 
 
@@ -96,6 +101,11 @@ def _set_prod_env(
         "true" if proxy_headers_enabled else "false",
     )
     monkeypatch.setenv("TRUSTED_PROXY_IPS", trusted_proxy_ips_json)
+    monkeypatch.setenv("B2_ENDPOINT_URL", "https://s3.us-west-004.backblazeb2.com")
+    monkeypatch.setenv("B2_BUCKET_NAME", "folio360-prod-b2")
+    monkeypatch.setenv("B2_REGION", "us-west-004")
+    monkeypatch.setenv("B2_ACCESS_KEY_ID", "b2-key-id")
+    monkeypatch.setenv("B2_SECRET_ACCESS_KEY", "b2-secret-key")
     get_settings.cache_clear()
 
 

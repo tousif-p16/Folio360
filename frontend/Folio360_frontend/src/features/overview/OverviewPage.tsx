@@ -363,6 +363,13 @@ export const OverviewPage: React.FC = () => {
                 Upload
               </button>
               <Link
+                to="/workspace/documents/ai-sort"
+                className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--accent)] hover:opacity-80"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                AI Sort
+              </Link>
+              <Link
                 to="/workspace/documents"
                 className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >

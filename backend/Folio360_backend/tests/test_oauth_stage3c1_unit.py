@@ -375,6 +375,11 @@ def test_settings_no_oauth_env_and_non_oauth_production_startup_pass() -> None:
         FRONTEND_BASE_URL="https://app.folio360.com",
         CORS_ORIGINS=["https://app.folio360.com"],
         REFRESH_COOKIE_SECURE=True,
+        B2_ENDPOINT_URL="https://s3.us-west-004.backblazeb2.com",
+        B2_BUCKET_NAME="folio360-prod-b2",
+        B2_REGION="us-west-004",
+        B2_ACCESS_KEY_ID="b2-key-id",
+        B2_SECRET_ACCESS_KEY="b2-secret-key",
     )
     prod_non_oauth.validate_runtime_requirements()
 
@@ -458,6 +463,11 @@ def test_settings_oauth_validation_rules_pairing_pkce_cookies_d19_and_prod() -> 
             OAUTH_ALLOWED_WEB_REDIRECT_URIS=["https://app.folio360.com/auth/oauth/callback"],
             OAUTH_ALLOWED_MOBILE_REDIRECT_URIS=["https://app.folio360.com/mobile/callback"],
             REFRESH_COOKIE_SECURE=True,
+            B2_ENDPOINT_URL="https://s3.us-west-004.backblazeb2.com",
+            B2_BUCKET_NAME="folio360-prod-b2",
+            B2_REGION="us-west-004",
+            B2_ACCESS_KEY_ID="b2-key-id",
+            B2_SECRET_ACCESS_KEY="b2-secret-key",
         )
     )
     prod_oauth.validate_runtime_requirements()

@@ -1,5 +1,7 @@
 """Pure ASGI3 global security headers, cache-control, and pre-spool request body size limit middleware."""
 
+from urllib.parse import urlsplit
+
 from fastapi import status
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
@@ -158,6 +160,47 @@ class SecurityHeadersMiddleware:
             )
             if p
         }
+        self._spa_csp = self._build_spa_csp(settings).encode("ascii")
+
+    @staticmethod
+    def _origin_from_url(raw_url: str | None) -> str | None:
+        if not raw_url:
+            return None
+        parts = urlsplit(raw_url.strip())
+        if parts.scheme.lower() in {"http", "https"} and parts.netloc:
+            return f"{parts.scheme.lower()}://{parts.netloc}"
+        return None
+
+    @classmethod
+    def _build_spa_csp(cls, settings: Settings) -> str:
+        # script-src excludes 'unsafe-inline' (theme initializer is externalized to /theme-init.js).
+        # style-src retains 'unsafe-inline' because Tailwind CSS / component styles inject inline styling.
+        connect_sources: list[str] = ["'self'"]
+        backend_origin = cls._origin_from_url(settings.BACKEND_BASE_URL)
+        if backend_origin and backend_origin not in connect_sources:
+            connect_sources.append(backend_origin)
+        for endpoint in (settings.B2_ENDPOINT_URL, settings.S3_ENDPOINT_URL):
+            origin = cls._origin_from_url(endpoint)
+            if origin:
+                if origin not in connect_sources:
+                    connect_sources.append(origin)
+                parts = urlsplit(origin)
+                if parts.hostname and not parts.hostname.startswith("*."):
+                    wildcard = f"{parts.scheme}://*.{parts.hostname}"
+                    if wildcard not in connect_sources:
+                        connect_sources.append(wildcard)
+
+        return (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "img-src 'self' data: blob: https:; "
+            f"connect-src {' '.join(connect_sources)}; "
+            "object-src 'none'; "
+            "base-uri 'self'; "
+            "frame-ancestors 'none'"
+        )
 
     def _is_sensitive_auth_or_account_path(self, path: str) -> bool:
         return (
@@ -207,12 +250,12 @@ class SecurityHeadersMiddleware:
                     (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
                 ]
                 if not skip_csp:
-                    defaults.append(
-                        (
-                            b"content-security-policy",
-                            b"default-src 'none'; frame-ancestors 'none'",
-                        )
+                    csp_value = (
+                        b"default-src 'none'; frame-ancestors 'none'"
+                        if is_api
+                        else self._spa_csp
                     )
+                    defaults.append((b"content-security-policy", csp_value))
                 if self._is_production:
                     defaults.append(
                         (

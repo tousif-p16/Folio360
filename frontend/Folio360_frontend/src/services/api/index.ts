@@ -9,6 +9,7 @@ export { skillsService } from './skills.service';
 export { certificatesService } from './certificates.service';
 export { experienceService, achievementsService } from './experience.service';
 export { documentsService, openDocumentSignedUrl } from './documents.service';
+export { aiSortService } from './aiSort.service';
 export { resumesService } from './resumes.service';
 export { publicService } from './public.service';
 export { sharingService } from './sharing.service';

@@ -184,6 +184,7 @@ export const EducationPage: React.FC = () => {
   const filteredDocuments = useMemo(() => {
     const q = docSearch.trim().toLowerCase();
     const list = documents.filter((doc) => {
+      if ((doc.upload_destination ?? 'document_vault') !== 'education') return false;
       if (docCategoryFilter !== 'all' && doc.category !== docCategoryFilter) return false;
       if (
         q &&
@@ -419,12 +420,12 @@ export const EducationPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <a
-            href="#education-documents"
-            className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border-medium)] px-4 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
-          >
-            Documents ({documents.length})
-          </a>
+            <a
+              href="#education-documents"
+              className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border-medium)] px-4 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+            >
+              Documents ({filteredDocuments.length})
+            </a>
           <PillButton onClick={openCreateModal}>
             <Plus className="h-4 w-4" />
             Add Education
@@ -879,6 +880,8 @@ export const EducationPage: React.FC = () => {
             </p>
             <DocumentUploadWidget
               categories={categories}
+              defaultDestination="education"
+              defaultCategory="marksheet"
               showNotes
               showEducationToggle
               onUploaded={(doc) => {

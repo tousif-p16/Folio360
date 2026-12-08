@@ -30,8 +30,8 @@ from app.services.ai_analyzer_provider import (
 from app.services.file_validation import SUPPORTED_DOCUMENT_MIME_TYPES
 from app.services.storage_service import (
     StorageBackend,
-    build_storage_backend,
     is_trusted_storage_key,
+    resolve_document_storage,
 )
 
 logger = logging.getLogger("folio360.document_analysis.service")
@@ -76,6 +76,7 @@ def _get_owned_document(
         select(Document).where(
             Document.id == document_id,
             Document.user_id == user_id,
+            Document.is_deleted.is_(False),
         )
     ).scalar_one_or_none()
     if doc is None:
@@ -108,7 +109,9 @@ def _assert_document_eligible_for_analysis(
             error_code="DOCUMENT_SCAN_FAILED",
         )
     if (
-        doc.processing_status != "ready"
+        doc.is_deleted
+        or doc.storage_state in {"pending_delete", "deleted"}
+        or doc.processing_status != "ready"
         or doc.storage_state != "trusted"
         or not is_trusted_storage_key(
             doc.storage_key,
@@ -223,9 +226,15 @@ def process_document_analysis(
     doc_sha256 = doc.sha256
     doc_mime_type = doc.mime_type
     doc_category = doc.category
+    doc_primary_provider = doc.primary_provider
+    doc_storage_backend = doc.storage_backend
     db.commit()
 
-    backend = storage or build_storage_backend(settings)
+    backend = storage or resolve_document_storage(
+        primary_provider=doc_primary_provider,
+        storage_backend=doc_storage_backend,
+        settings=settings,
+    )
 
     try:
         active_provider = provider or build_ai_analyzer_provider(settings)
@@ -378,6 +387,27 @@ def request_document_analysis(
         select(DocumentAnalysis).where(DocumentAnalysis.document_id == document_id)
     ).scalar_one_or_none()
     if existing is not None:
+        # Coexistence: if this row was created only for AI Sort (Stage 6 never ran), let Stage 6 adopt it cleanly.
+        if (
+            existing.status == "pending"
+            and existing.attempts == 0
+            and existing.extracted_data is None
+            and existing.ai_sort_status is not None
+        ):
+            existing.provider_name = active_provider.provider_name
+            existing.model_name = active_provider.model_name
+            existing.analyzer_version = ANALYZER_VERSION
+            db.commit()
+            if settings.AI_ANALYZER_PROCESSING_MODE == "inline":
+                return process_document_analysis(
+                    db,
+                    analysis_id=existing.id,
+                    settings=settings,
+                    storage=storage,
+                    provider=active_provider,
+                )
+            db.refresh(existing)
+            return existing
         if existing.status == "processing":
             raise AppException(
                 message="Document analysis is already in progress",
@@ -449,7 +479,15 @@ def get_document_analysis(
             DocumentAnalysis.user_id == user_id,
         )
     ).scalar_one_or_none()
-    if analysis is None:
+    if (
+        analysis is None
+        or (
+            analysis.status == "pending"
+            and analysis.attempts == 0
+            and analysis.extracted_data is None
+            and analysis.ai_sort_status is not None
+        )
+    ):
         raise ResourceNotFoundError(
             message="Document analysis not found",
             public_message="No analysis record found for this document.",

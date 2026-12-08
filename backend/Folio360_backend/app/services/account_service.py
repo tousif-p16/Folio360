@@ -19,8 +19,10 @@ from app.core.security import (
     verify_password,
 )
 from app.models.account import EmailChangeToken, SecurityAuditEvent
+from app.models.ai_sort_job import AiSortJobItem
 from app.models.certificate import Achievement, Certificate
 from app.models.document import Document
+from app.models.document_replica import DocumentReplica
 from app.models.education import Education
 from app.models.experience import Experience
 from app.models.oauth import OAuthAccount
@@ -31,7 +33,12 @@ from app.models.refresh_session import RefreshSession
 from app.models.skill import Skill
 from app.models.user import User
 from app.services.email_service import send_email_change_verification_email
-from app.services.storage_service import build_storage_backend
+from app.services.storage_service import (
+    build_storage_backend,
+    build_tigris_storage,
+    is_tigris_configured,
+    resolve_document_storage,
+)
 
 logger = logging.getLogger("folio360.account.service")
 
@@ -883,16 +890,15 @@ def delete_user_account(
     else:
         _require_fresh_auth_for_oauth_only(db, user=user, auth_time=auth_time)
 
-    doc_keys = list(
+    doc_records = list(
         db.execute(
-            select(Document.storage_key).where(
+            select(Document.storage_key, Document.primary_provider, Document.storage_backend).where(
                 Document.user_id == user.id,
                 Document.storage_state != "deleted",
             )
-        )
-        .scalars()
-        .all()
+        ).all()
     )
+    doc_count = len(doc_records)
     proj_img_keys = list(
         db.execute(
             select(ProjectImage.storage_key).where(ProjectImage.user_id == user.id)
@@ -917,16 +923,81 @@ def delete_user_account(
         )
         .values(revoked_at=now, revoke_reason="account_deleted")
     )
-    db.delete(user)
-    db.commit()
 
-    storage = build_storage_backend(settings)
-    cleanup_keys = [*doc_keys, *proj_img_keys]
+    if doc_count > 0:
+        # Preserve retention & durable dual-cloud cleanup: revoke access immediately,
+        # deactivate user so FK cascade does not destroy pending_delete documents,
+        # and place all active documents into recoverable pending_delete state.
+        purge_at = now + timedelta(days=settings.DOCUMENT_DELETE_RETENTION_DAYS)
+        user.is_active = False
+        db.execute(
+            update(Document)
+            .where(
+                Document.user_id == user.id,
+                Document.is_deleted.is_(False),
+            )
+            .values(
+                is_deleted=True,
+                storage_state="pending_delete",
+                deleted_at=now,
+                purge_after=purge_at,
+            )
+        )
+        user_doc_ids = select(Document.id).where(Document.user_id == user.id)
+        db.execute(
+            update(DocumentReplica)
+            .where(
+                DocumentReplica.document_id.in_(user_doc_ids),
+                DocumentReplica.status == "completed",
+            )
+            .values(status="retained", next_retry_at=None, locked_at=None)
+        )
+        db.execute(
+            update(DocumentReplica)
+            .where(
+                DocumentReplica.document_id.in_(user_doc_ids),
+                DocumentReplica.status.in_(("pending", "processing", "retrying", "failed")),
+            )
+            .values(
+                status="deleted",
+                next_retry_at=None,
+                locked_at=None,
+                last_error="cancelled_by_account_deletion",
+            )
+        )
+        db.execute(
+            update(AiSortJobItem)
+            .where(
+                AiSortJobItem.document_id.in_(user_doc_ids),
+                AiSortJobItem.status.in_(("pending", "retrying")),
+            )
+            .values(
+                status="failed",
+                next_retry_at=None,
+                locked_at=None,
+                last_error="account_deleted",
+            )
+        )
+        db.add(
+            SecurityAuditEvent(
+                user_id=user.id,
+                action="account_deletion_scheduled",
+                ip_address=None,
+                device_label="retention_pending",
+            )
+        )
+        db.commit()
+    else:
+        db.delete(user)
+        db.commit()
+
+    default_storage = build_storage_backend(settings)
+    cleanup_keys = [*proj_img_keys]
     if avatar_key:
         cleanup_keys.append(avatar_key)
     for key in cleanup_keys:
         try:
-            storage.delete_object(storage_key=key)
+            default_storage.delete_object(storage_key=key)
         except Exception as exc:
             logger.warning(
                 "Failed to delete stored object during account deletion: exception=%s",

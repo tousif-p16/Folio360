@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.api.deps.auth import get_current_verified_user
+from app.api.deps.auth import get_current_verified_user, rate_limit_dependency
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.analytics import DashboardSummaryResponse
@@ -16,6 +16,9 @@ router = APIRouter(prefix="/analytics", tags=["Analytics"])
     "/dashboard",
     response_model=DashboardSummaryResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(rate_limit_dependency("analytics:dashboard", limit=120, window_seconds=900))
+    ],
     summary="Get Overview dashboard summary for the authenticated user",
 )
 def get_dashboard(

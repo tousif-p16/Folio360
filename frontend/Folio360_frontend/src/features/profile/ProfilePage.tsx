@@ -31,6 +31,7 @@ import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { StrandCanvas } from '@/design/strands/StrandCanvas';
 import { validateFullName, validateUsername } from '@/features/auth/validation';
+import { CategoryDocumentsSection } from '@/features/documents/CategoryDocumentsSection';
 import type { WorkspaceOutletContext } from '@/layouts/WorkspaceLayout';
 import {
   achievementsService,
@@ -1319,6 +1320,13 @@ export const ProfilePage: React.FC = () => {
               </div>
             </div>
           </section>
+
+          <CategoryDocumentsSection
+            category="identity"
+            title="Identity Documents"
+            description="Identity documents uploaded to your Document Vault appear here automatically and stay private."
+            emptyMessage="No identity documents uploaded yet. Upload a document with category Identity to see it here and in Documents."
+          />
         </div>
       ) : (
         /* EDIT PROFILE & PRIVACY VIEW */

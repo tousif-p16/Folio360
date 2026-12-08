@@ -6,7 +6,7 @@ import socket
 import struct
 import threading
 import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 import uuid
 import zlib
 
@@ -192,13 +192,18 @@ def test_clamav_scanner_instream_protocol_responses_timeouts_and_unavailability(
     with pytest.raises(ScannerTimeoutError):
         ClamAVScanner(host="127.0.0.1", port=port_slow, timeout_seconds=0.1).scan_bytes(b"abc")
 
-    # Unreachable port -> ScannerUnavailableError
+    # Deterministic unreachable-port refusal -> ScannerUnavailableError across OSes
+    with patch("app.services.malware_scanner.socket.create_connection", side_effect=ConnectionRefusedError("refused")):
+        with pytest.raises(ScannerUnavailableError):
+            ClamAVScanner(host="127.0.0.1", port=3310, timeout_seconds=0.5).scan_bytes(b"abc")
+
+    # Live loopback unreachable port (>2.5s avoids Windows ~2s TCP SYN-retry false timeout)
     unused_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     unused_sock.bind(("127.0.0.1", 0))
     dead_port = unused_sock.getsockname()[1]
     unused_sock.close()
     with pytest.raises(ScannerUnavailableError):
-        ClamAVScanner(host="127.0.0.1", port=dead_port, timeout_seconds=0.5).scan_bytes(b"abc")
+        ClamAVScanner(host="127.0.0.1", port=dead_port, timeout_seconds=3.5).scan_bytes(b"abc")
 
 
 def test_production_forbids_mock_scanner_and_namespace_collisions() -> None:

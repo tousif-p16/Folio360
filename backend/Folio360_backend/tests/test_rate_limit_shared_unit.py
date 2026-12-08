@@ -162,6 +162,11 @@ def test_production_requires_tls_redis_for_remote_hosts() -> None:
         REFRESH_COOKIE_SECURE=True,
         REFRESH_COOKIE_SAMESITE="lax",
         RATE_LIMIT_BACKEND="redis",
+        B2_ENDPOINT_URL="https://s3.us-west-004.backblazeb2.com",
+        B2_BUCKET_NAME="folio360-prod-b2",
+        B2_REGION="us-west-004",
+        B2_ACCESS_KEY_ID="b2-key-id",
+        B2_SECRET_ACCESS_KEY="b2-secret-key",
     )
     with pytest.raises(RuntimeError, match="rediss://"):
         Settings(**base, RATE_LIMIT_REDIS_URL="redis://cache.internal:6379/0").validate_runtime_requirements()
@@ -209,6 +214,11 @@ def test_production_multiworker_env_rejects_memory_rate_limiter(
         REFRESH_COOKIE_SAMESITE="lax",
         RATE_LIMIT_BACKEND="redis",
         RATE_LIMIT_REDIS_URL="rediss://cache.internal:6380/0",
+        B2_ENDPOINT_URL="https://s3.us-west-004.backblazeb2.com",
+        B2_BUCKET_NAME="folio360-prod-b2",
+        B2_REGION="us-west-004",
+        B2_ACCESS_KEY_ID="b2-key-id",
+        B2_SECRET_ACCESS_KEY="b2-secret-key",
     )
     redis_prod.validate_runtime_requirements()
     assert isinstance(build_rate_limiter(redis_prod), RedisSlidingWindowRateLimiter)
