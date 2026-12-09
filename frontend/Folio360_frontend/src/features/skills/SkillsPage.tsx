@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import type { ApiClientError } from '@/services/http';
 import {
   skillsService,
@@ -95,11 +96,26 @@ export const SkillsPage: React.FC = () => {
   const [targetRole, setTargetRole] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisResults, setAnalysisResults] = useState<GapAnalysisResponse | null>(null);
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [actionBanner, setActionBanner] = useState<{
+  const [actionBanner, setActionBannerState] = useState<{
     tone: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const setActionBanner = useCallback(
+    (next: { tone: 'success' | 'error'; message: string } | null) => {
+      if (hasHost) {
+        if (next) {
+          if (next.tone === 'success') notifySuccess(next.message, 'Skills');
+          else notifyError(next.message, 'Skills');
+        }
+      } else {
+        setActionBannerState(next);
+      }
+    },
+    [hasHost, notifyError, notifySuccess],
+  );
 
   const loadSkills = useCallback(async () => {
     setLoading(true);
@@ -236,10 +252,7 @@ export const SkillsPage: React.FC = () => {
       {/* Editorial Header */}
       <header className="flex flex-col gap-5 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            MODULE 07 — SKILLS
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
+          <h1 className="font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
             Skills &amp; Expertise
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -267,7 +280,7 @@ export const SkillsPage: React.FC = () => {
       </header>
 
       {/* Action Feedback Banner */}
-      {actionBanner && (
+      {!hasHost && actionBanner && (
         <div
           role={actionBanner.tone === 'error' ? 'alert' : 'status'}
           className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${

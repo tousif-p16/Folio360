@@ -5,11 +5,14 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FileText,
   Loader2,
   ShieldAlert,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PillButton } from '@/design/components/PillButton';
+import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
+import { isDocumentReady } from '@/features/documents/DocumentStatusBadge';
 import {
   DOCUMENT_CATEGORY_OPTIONS,
   formatDocumentCategory,
@@ -86,17 +89,23 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
       aria-labelledby="ai-sort-review-heading"
       className="space-y-4 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-5"
     >
-      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            STEP 3 — REVIEW &amp; EXPLICIT CONFIRMATION
-          </p>
           <h2
             id="ai-sort-review-heading"
-            className="mt-1 font-serif text-2xl text-[var(--text-primary)]"
+            className="font-serif text-2xl text-[var(--text-primary)]"
           >
             Classification suggestions
           </h2>
+          <p
+            role="note"
+            className="mt-1 inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+          >
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+            <span>
+              AI-suggested &amp; unverified — review and confirm before updating your Document Vault.
+            </span>
+          </p>
         </div>
 
         {results.length > 0 && (
@@ -119,24 +128,6 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
             )}
           </PillButton>
         )}
-      </div>
-
-      {/* Mandatory Unverified Notice */}
-      <div
-        role="note"
-        className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
-      >
-        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-        <div>
-          <p className="font-semibold">
-            AI-suggested · Unverified — Not issuer verification
-          </p>
-          <p className="mt-0.5 leading-relaxed opacity-90">
-            AI Sort only proposes Document Vault categories and summaries. It does not verify
-            issuer authenticity or academic/credential validity, and your Vault categories only
-            update after you explicitly confirm them below.
-          </p>
-        </div>
       </div>
 
       {confirmSuccessMsg && (
@@ -231,6 +222,16 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
                       onChange={() => onToggleConfirmSelect(result.document_id)}
                       className="mt-1"
                     />
+                    {doc && isDocumentReady(doc) ? (
+                      <DocumentThumbnail doc={doc} size="sm" />
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)]"
+                      >
+                        <FileText className="h-4 w-4 text-[var(--text-secondary)]" />
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">

@@ -18,6 +18,8 @@ import {
   LoadingState,
 } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
+import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import { documentsService, openDocumentSignedUrl } from '@/services/api';
 import { ApiClientError } from '@/services/http';
 import type {
@@ -102,12 +104,27 @@ export const DocumentVaultPage: React.FC = () => {
   >('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title'>('newest');
 
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [busyDocId, setBusyDocId] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{
+  const [banner, setBannerState] = useState<{
     tone: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const setBanner = useCallback(
+    (next: { tone: 'success' | 'error'; message: string } | null) => {
+      if (hasHost) {
+        if (next) {
+          if (next.tone === 'success') notifySuccess(next.message, 'Document Vault');
+          else notifyError(next.message, 'Document Vault');
+        }
+      } else {
+        setBannerState(next);
+      }
+    },
+    [hasHost, notifyError, notifySuccess],
+  );
 
   const loadVault = useCallback(async () => {
     setLoading(true);
@@ -306,10 +323,7 @@ export const DocumentVaultPage: React.FC = () => {
       {/* Editorial Header */}
       <header className="flex flex-col gap-5 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            MODULE 10 — DOCUMENT VAULT
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
+          <h1 className="font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
             Document Vault
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -336,7 +350,7 @@ export const DocumentVaultPage: React.FC = () => {
       </header>
 
       {/* Action Feedback Banner */}
-      {banner && (
+      {!hasHost && banner && (
         <div
           role={banner.tone === 'error' ? 'alert' : 'status'}
           className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
@@ -416,17 +430,6 @@ export const DocumentVaultPage: React.FC = () => {
             onUploaded={(doc) => {
               setDocuments((prev) => [doc, ...prev]);
               setUploadOpen(false);
-              setBanner({
-                tone:
-                  doc.processing_status === 'rejected' ||
-                  doc.processing_status === 'scan_failed'
-                    ? 'error'
-                    : 'success',
-                message:
-                  doc.processing_status === 'ready'
-                    ? `Uploaded "${doc.title}" — validated and ready.`
-                    : `Uploaded "${doc.title}" (status: ${doc.processing_status}).`,
-              });
             }}
           />
         </section>
@@ -549,60 +552,74 @@ export const DocumentVaultPage: React.FC = () => {
                 key={doc.id}
                 className="flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-5 transition-colors hover:border-[var(--border-medium)]"
               >
-                <div>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <FileText className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+                <div className="flex items-start gap-3.5">
+                  {ready ? (
+                    <DocumentThumbnail
+                      doc={doc}
+                      size="md"
+                      onPreviewClick={() => void handleOpenSignedUrl(doc, 'preview')}
+                    />
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)]"
+                    >
+                      <FileText className="h-5 w-5 text-[var(--text-secondary)]" />
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
                         <h2 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                           {doc.title}
                         </h2>
+                        <p className="mt-1 truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                          {doc.original_filename}
+                        </p>
                       </div>
-                      <p className="mt-1 truncate font-mono text-[11px] text-[var(--text-secondary)]">
-                        {doc.original_filename}
-                      </p>
+                      <DocumentStatusBadge status={doc.processing_status} />
                     </div>
-                    <DocumentStatusBadge status={doc.processing_status} />
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium">
+                        {formatUploadDestination(doc.upload_destination)}
+                      </span>
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium">
+                        {formatDocumentCategory(doc.category)}
+                      </span>
+                      <span className="font-mono text-[10px] uppercase">
+                        {doc.mime_type === 'application/pdf'
+                          ? 'PDF'
+                          : doc.mime_type === 'image/jpeg'
+                            ? 'JPEG'
+                            : 'PNG'}
+                      </span>
+                      <span>· {formatFileSize(doc.size_bytes)}</span>
+                      <span className="inline-flex items-center gap-1">
+                        · <Calendar className="h-3 w-3" /> {uploadedLabel}
+                      </span>
+                    </div>
+
+                    {doc.notes && (
+                      <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        {doc.notes}
+                      </p>
+                    )}
+
+                    {failureText && (
+                      <p className="mt-2.5 rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-1.5 text-[11px] text-[var(--danger-text)]">
+                        {failureText}
+                      </p>
+                    )}
+
+                    {!ready && !failureText && (
+                      <p className="mt-2.5 text-[11px] text-[var(--text-secondary)]">
+                        Security scan must finish before preview or download is
+                        available.
+                      </p>
+                    )}
                   </div>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium">
-                      {formatUploadDestination(doc.upload_destination)}
-                    </span>
-                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium">
-                      {formatDocumentCategory(doc.category)}
-                    </span>
-                    <span className="font-mono text-[10px] uppercase">
-                      {doc.mime_type === 'application/pdf'
-                        ? 'PDF'
-                        : doc.mime_type === 'image/jpeg'
-                          ? 'JPEG'
-                          : 'PNG'}
-                    </span>
-                    <span>· {formatFileSize(doc.size_bytes)}</span>
-                    <span className="inline-flex items-center gap-1">
-                      · <Calendar className="h-3 w-3" /> {uploadedLabel}
-                    </span>
-                  </div>
-
-                  {doc.notes && (
-                    <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                      {doc.notes}
-                    </p>
-                  )}
-
-                  {failureText && (
-                    <p className="mt-2.5 rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-1.5 text-[11px] text-[var(--danger-text)]">
-                      {failureText}
-                    </p>
-                  )}
-
-                  {!ready && !failureText && (
-                    <p className="mt-2.5 text-[11px] text-[var(--text-secondary)]">
-                      Security scan must finish before preview or download is
-                      available.
-                    </p>
-                  )}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">

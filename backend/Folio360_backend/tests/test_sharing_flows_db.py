@@ -342,3 +342,184 @@ def test_current_activities_visibility_on_public_profile(
         assert len(owner_me["current_activities"]) == 3
 
 
+@pytest.mark.db
+def test_share_link_supports_all_item_types_token_recovery_and_strict_document_isolation(
+    db_engine: Engine,
+    test_database_url: str,
+) -> None:
+    """Verify multi-type share links, encrypted token recovery on list, and document isolation."""
+    from app.models.certificate import Achievement, Certificate
+    from app.models.document import Document
+    from app.models.education import Education
+    from app.models.experience import Experience
+    from app.models.resume import Resume
+    from app.models.skill import Skill
+
+    app_settings = _test_settings(test_database_url)
+    slug = f"multi_{uuid.uuid4().hex[:8]}"
+    owner, project_id, owner_headers = _create_user_with_profile(
+        db_engine,
+        email=f"{slug}@example.com",
+        slug=slug,
+        settings=app_settings,
+    )
+
+    session_local = build_sessionmaker(db_engine)
+    with session_local() as db:
+        unselected_project = Project(
+            user_id=owner.id,
+            title="Unselected Secret Project",
+            summary="Should not be exposed.",
+            visibility="private",
+        )
+        edu = Education(
+            user_id=owner.id,
+            institution="State Tech",
+            degree="B.Tech",
+            branch="CSE",
+            start_year=2022,
+            end_year=2026,
+            visibility="private",
+        )
+        exp = Experience(
+            user_id=owner.id,
+            type="internship",
+            organization="Acme Labs",
+            role="Backend Intern",
+            start_date=date(2025, 5, 1),
+            is_current=True,
+            visibility="private",
+        )
+        cert = Certificate(
+            user_id=owner.id,
+            name="Cloud Architect",
+            issuer="Cloud Org",
+            visibility="private",
+        )
+        ach = Achievement(
+            user_id=owner.id,
+            title="Hackathon Winner",
+            category="hackathon",
+            visibility="private",
+        )
+        skill = Skill(
+            user_id=owner.id,
+            name="FastAPI",
+            category="technical",
+            proficiency="Advanced",
+        )
+        selected_doc = Document(
+            user_id=owner.id,
+            title="Selected Transcript",
+            original_filename="transcript.pdf",
+            category="marksheet",
+            upload_destination="document_vault",
+            mime_type="application/pdf",
+            size_bytes=128,
+            sha256="a" * 64,
+            storage_backend="local",
+            storage_key=f"trusted/{owner.id}/{uuid.uuid4()}",
+            storage_state="trusted",
+            processing_status="ready",
+        )
+        unselected_doc = Document(
+            user_id=owner.id,
+            title="Private ID Card",
+            original_filename="id.pdf",
+            category="identity",
+            upload_destination="document_vault",
+            mime_type="application/pdf",
+            size_bytes=128,
+            sha256="b" * 64,
+            storage_backend="local",
+            storage_key=f"trusted/{owner.id}/{uuid.uuid4()}",
+            storage_state="trusted",
+            processing_status="ready",
+        )
+        resume = Resume(
+            user_id=owner.id,
+            title="Backend SWE Resume",
+            target_role="Backend Engineer",
+            status="ready",
+            template_id=uuid.uuid4(),
+            mode="standard",
+        )
+        db.add_all(
+            [
+                unselected_project,
+                edu,
+                exp,
+                cert,
+                ach,
+                skill,
+                selected_doc,
+                unselected_doc,
+                resume,
+            ]
+        )
+        db.commit()
+        selected_ids = {
+            "project": str(project_id),
+            "education": str(edu.id),
+            "experience": str(exp.id),
+            "certificate": str(cert.id),
+            "achievement": str(ach.id),
+            "skill": str(skill.id),
+            "document": str(selected_doc.id),
+            "resume": str(resume.id),
+        }
+        unselected_doc_id = str(unselected_doc.id)
+
+    with _build_test_app(test_database_url) as client:
+        expires = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        create_resp = client.post(
+            "/api/v1/sharing/links",
+            headers=owner_headers,
+            json={
+                "label": "Complete Custom Bundle",
+                "items": [{"type": t, "id": item_id} for t, item_id in selected_ids.items()],
+                "expires_at": expires,
+                "allow_download": False,
+            },
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        created = create_resp.json()
+        raw_token = created["url"].split("/shared/")[-1]
+        assert not raw_token.endswith("...")
+
+        # Listing active links must recover full usable token (not truncated prefix...)
+        list_resp = client.get("/api/v1/sharing/links", headers=owner_headers)
+        assert list_resp.status_code == 200
+        listed_link = next(item for item in list_resp.json()["items"] if item["id"] == created["id"])
+        assert listed_link["url"] == created["url"]
+
+        # Public bundle returns all 8 selected items and nothing unselected
+        bundle_resp = client.get(f"/api/v1/sharing/access/{raw_token}")
+        assert bundle_resp.status_code == 200, bundle_resp.text
+        bundle = bundle_resp.json()
+        assert len(bundle["items"]) == 8
+        returned_types = {item["type"] for item in bundle["items"]}
+        assert returned_types == set(selected_ids.keys())
+        serialized = str(bundle)
+        assert "Unselected Secret Project" not in serialized
+        assert "Private ID Card" not in serialized
+
+        # Selected document inline preview URL succeeds; download is blocked when allow_download=False;
+        # unselected document is strictly 404.
+        doc_preview = client.get(
+            f"/api/v1/sharing/access/{raw_token}/documents/{selected_ids['document']}?disposition=inline"
+        )
+        assert doc_preview.status_code == 200, doc_preview.text
+        assert "/documents/" in doc_preview.json()["url"]
+
+        doc_download = client.get(
+            f"/api/v1/sharing/access/{raw_token}/documents/{selected_ids['document']}?disposition=attachment"
+        )
+        assert doc_download.status_code == 403
+
+        unselected_doc_resp = client.get(
+            f"/api/v1/sharing/access/{raw_token}/documents/{unselected_doc_id}?disposition=inline"
+        )
+        assert unselected_doc_resp.status_code == 404
+
+

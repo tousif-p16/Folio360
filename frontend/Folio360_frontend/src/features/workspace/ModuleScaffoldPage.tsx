@@ -44,7 +44,7 @@ export const ModuleScaffoldPage: React.FC<ModuleScaffoldPageProps> = ({
         <div className="mt-8 grid grid-cols-1 gap-8 md:grid-cols-12">
           <div className="md:col-span-7 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 p-6">
             <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent)]">
-              PHASE 1 — NEXT MODULE MILESTONE
+              COMING SOON
             </p>
             <h2 className="mt-2 font-serif text-2xl text-[var(--text-primary)]">
               Service foundation connected

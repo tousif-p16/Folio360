@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AlertCircle, Sparkles } from 'lucide-react';
+import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
@@ -7,6 +7,7 @@ import { AiSortDocumentSelector } from '@/features/documents/AiSortDocumentSelec
 import { AiSortJobProgressPanel } from '@/features/documents/AiSortJobProgressPanel';
 import { AiSortMassUploadPanel } from '@/features/documents/AiSortMassUploadPanel';
 import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import { AiSortResultsReview } from '@/features/documents/AiSortResultsReview';
 import { DOCUMENT_CATEGORY_OPTIONS } from '@/features/documents/DocumentUploadWidget';
 import {
@@ -73,10 +74,33 @@ export const AiSortPage: React.FC = () => {
   const [allowRecategorize, setAllowRecategorize] = useState(false);
   const [recategorizePrompted, setRecategorizePrompted] = useState(false);
 
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadError, setLoadError] = useState<ApiClientError | Error | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [confirmSuccessMsg, setConfirmSuccessMsg] = useState<string | null>(null);
+  const [actionError, setActionErrorState] = useState<string | null>(null);
+  const [confirmSuccessMsg, setConfirmSuccessMsgState] = useState<string | null>(null);
+
+  const setActionError = useCallback(
+    (msg: string | null) => {
+      if (hasHost) {
+        if (msg) notifyError(msg, 'AI Sort');
+      } else {
+        setActionErrorState(msg);
+      }
+    },
+    [hasHost, notifyError],
+  );
+
+  const setConfirmSuccessMsg = useCallback(
+    (msg: string | null) => {
+      if (hasHost) {
+        if (msg) notifySuccess(msg, 'AI Sort');
+      } else {
+        setConfirmSuccessMsgState(msg);
+      }
+    },
+    [hasHost, notifySuccess],
+  );
 
   const [submittingJob, setSubmittingJob] = useState(false);
   const [refreshingJob, setRefreshingJob] = useState(false);
@@ -1000,8 +1024,8 @@ export const AiSortPage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 pb-16 sm:px-6">
-      <header className="border-b border-[var(--border-subtle)] pb-6">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 pb-12 sm:px-6">
+      <header className="border-b border-[var(--border-subtle)] pb-4">
         <Link
           to="/workspace/documents"
           className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -1009,22 +1033,15 @@ export const AiSortPage: React.FC = () => {
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Document Vault
         </Link>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-            AI SORT — ASSISTED CLASSIFICATION
-          </span>
-        </div>
-        <h1 className="mt-1.5 font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
+        <h1 className="mt-1.5 font-serif text-3xl text-[var(--text-primary)]">
           AI Sort
         </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
-          Classify private Vault files in single or batch jobs, inspect AI suggestions and review
-          flags, and explicitly confirm categories into your Document Vault.
+        <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">
+          Upload new files or pick existing Vault documents to auto-categorize and review.
         </p>
       </header>
 
-      {actionError && (
+      {!hasHost && actionError && (
         <div
           role="alert"
           className="flex items-start justify-between gap-3 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger-text)]"
@@ -1043,43 +1060,74 @@ export const AiSortPage: React.FC = () => {
         </div>
       )}
 
-      <AiSortMassUploadPanel
-        busy={Boolean(aiSortNotification?.isBatchBusy) || submittingJob}
-        cancelling={Boolean(aiSortNotification?.cancelling)}
-        onStartBatchUpload={handleStartMassUpload}
-        onCancelBatch={
-          aiSortNotification
-            ? () => {
-                void aiSortNotification.cancelBatch();
-              }
-            : undefined
-        }
-      />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+        <div className="lg:col-span-7">
+          <AiSortDocumentSelector
+            documents={documents}
+            totalDocuments={totalDocuments}
+            hasMoreDocuments={currentDocPage < totalDocPages}
+            loadingMoreDocuments={loadingMoreDocs}
+            loadingDocuments={loadingDocuments}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            onLoadMoreDocuments={() => void handleLoadMoreDocuments()}
+            selectedIds={selectedIds}
+            onToggleSelect={handleToggleSelect}
+            onSelectAllEligible={handleSelectAllEligible}
+            onClearSelection={() => setSelectedIds([])}
+            activeJobDocIds={activeJobDocIds}
+            resultsByDocId={resultsByDocId}
+            allowReclassify={allowReclassify}
+            onAllowReclassifyChange={(checked) => {
+              setAllowReclassify(checked);
+              setReclassifyPrompted(false);
+            }}
+            reclassifyPrompted={reclassifyPrompted}
+            submittingJob={submittingJob}
+            onRunAiSort={() => void handleRunAiSort()}
+          />
+        </div>
 
-      <AiSortJobProgressPanel
-        jobs={jobs}
-        activeJob={activeJob}
-        documentsById={documentsById}
-        pollingPaused={pollingPaused}
-        queuedOverThreshold={queuedOverThreshold}
-        refreshing={refreshingJob}
-        cancelling={cancellingJob || Boolean(aiSortNotification?.cancelling)}
-        onSelectJob={(jobId) => {
-          setActiveJobId(jobId);
-          setPollingPaused(false);
-          updateUrlJobParam(jobId);
-        }}
-        onRefreshJob={() => void handleManualRefreshJob()}
-        onCancelJob={() => void handleCancelActiveJob()}
-        onResumePolling={() => {
-          setActionError(null);
-          setPollingPaused(false);
-        }}
-        onRequeueDocumentIds={(docIds) => {
-          setSelectedIds(docIds.filter((id) => !activeJobDocIds.has(id)));
-          setActionError(null);
-        }}
-      />
+        <div className="space-y-5 lg:col-span-5 lg:sticky lg:top-20">
+          <AiSortMassUploadPanel
+            busy={Boolean(aiSortNotification?.isBatchBusy) || submittingJob}
+            cancelling={Boolean(aiSortNotification?.cancelling)}
+            onStartBatchUpload={handleStartMassUpload}
+            onCancelBatch={
+              aiSortNotification
+                ? () => {
+                    void aiSortNotification.cancelBatch();
+                  }
+                : undefined
+            }
+          />
+
+          <AiSortJobProgressPanel
+            jobs={jobs}
+            activeJob={activeJob}
+            documentsById={documentsById}
+            pollingPaused={pollingPaused}
+            queuedOverThreshold={queuedOverThreshold}
+            refreshing={refreshingJob}
+            cancelling={cancellingJob || Boolean(aiSortNotification?.cancelling)}
+            onSelectJob={(jobId) => {
+              setActiveJobId(jobId);
+              setPollingPaused(false);
+              updateUrlJobParam(jobId);
+            }}
+            onRefreshJob={() => void handleManualRefreshJob()}
+            onCancelJob={() => void handleCancelActiveJob()}
+            onResumePolling={() => {
+              setActionError(null);
+              setPollingPaused(false);
+            }}
+            onRequeueDocumentIds={(docIds) => {
+              setSelectedIds(docIds.filter((id) => !activeJobDocIds.has(id)));
+              setActionError(null);
+            }}
+          />
+        </div>
+      </div>
 
       <AiSortResultsReview
         results={reviewResults}
@@ -1112,31 +1160,6 @@ export const AiSortPage: React.FC = () => {
         loadingResults={loadingResults}
         onConfirmSelected={handleConfirmSelected}
         onConfirmSingle={handleConfirmSingle}
-      />
-
-      <AiSortDocumentSelector
-        documents={documents}
-        totalDocuments={totalDocuments}
-        hasMoreDocuments={currentDocPage < totalDocPages}
-        loadingMoreDocuments={loadingMoreDocs}
-        loadingDocuments={loadingDocuments}
-        searchQuery={searchQuery}
-        onSearchQueryChange={setSearchQuery}
-        onLoadMoreDocuments={() => void handleLoadMoreDocuments()}
-        selectedIds={selectedIds}
-        onToggleSelect={handleToggleSelect}
-        onSelectAllEligible={handleSelectAllEligible}
-        onClearSelection={() => setSelectedIds([])}
-        activeJobDocIds={activeJobDocIds}
-        resultsByDocId={resultsByDocId}
-        allowReclassify={allowReclassify}
-        onAllowReclassifyChange={(checked) => {
-          setAllowReclassify(checked);
-          setReclassifyPrompted(false);
-        }}
-        reclassifyPrompted={reclassifyPrompted}
-        submittingJob={submittingJob}
-        onRunAiSort={() => void handleRunAiSort()}
       />
     </div>
   );

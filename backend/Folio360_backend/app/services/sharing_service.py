@@ -1,26 +1,33 @@
 """Business-logic service for private sharing links and privacy-conscious portfolio analytics."""
 
+import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import ipaddress
 import math
+import os
 import secrets
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 import uuid
 
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.exceptions import ResourceNotFoundError, ValidationAppError
+from app.core.exceptions import AppException, ResourceNotFoundError, ValidationAppError
 from app.models.certificate import Achievement, Certificate
+from app.models.document import Document
 from app.models.education import Education
 from app.models.experience import Experience
 from app.models.profile import UserProfile
 from app.models.project import Project
+from app.models.resume import Resume
 from app.models.sharing import PortfolioViewDailyStat, PortfolioViewEvent, ShareLink
+from app.models.skill import Skill
 from app.models.user import User
 from app.schemas.sharing import (
     PortfolioAnalyticsResponse,
@@ -38,7 +45,7 @@ from app.schemas.sharing import (
     SharedBundleOwner,
     SharedBundleResponse,
 )
-from app.services import profile_service
+from app.services import document_service, profile_service
 
 
 def _now_utc() -> datetime:
@@ -53,6 +60,51 @@ def _normalize_utc(dt: datetime) -> datetime:
 
 def _hash_share_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _derive_share_token_key(settings: Settings) -> bytes:
+    """Derive a deterministic 32-byte AES-256-GCM key for share-link token recovery."""
+    return hashlib.sha256(
+        f"folio360:share-token:v1:{settings.JWT_SECRET_KEY}".encode("utf-8")
+    ).digest()
+
+
+def _encrypt_share_token(
+    raw_token: str,
+    *,
+    user_id: uuid.UUID,
+    token_prefix: str,
+    settings: Settings,
+) -> str:
+    """Encrypt an active share token with AES-256-GCM bound to owner and prefix AAD."""
+    key = _derive_share_token_key(settings)
+    nonce = os.urandom(12)
+    aad = f"share_link:{user_id}:{token_prefix}".encode("utf-8")
+    ct_with_tag = AESGCM(key).encrypt(nonce, raw_token.encode("utf-8"), aad)
+    return base64.urlsafe_b64encode(nonce + ct_with_tag).decode("ascii")
+
+
+def _decrypt_share_token(
+    ciphertext: str,
+    *,
+    user_id: uuid.UUID,
+    token_prefix: str,
+    settings: Settings,
+) -> str | None:
+    """Recover an encrypted share token if valid, returning None on tamper or mismatch."""
+    try:
+        padded = ciphertext + "=" * (-len(ciphertext) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        if len(raw) < 12 + 16 + 1:
+            return None
+        nonce = raw[:12]
+        ct_with_tag = raw[12:]
+        key = _derive_share_token_key(settings)
+        aad = f"share_link:{user_id}:{token_prefix}".encode("utf-8")
+        plaintext = AESGCM(key).decrypt(nonce, ct_with_tag, aad)
+        return plaintext.decode("utf-8")
+    except (ValueError, UnicodeDecodeError, InvalidTag):
+        return None
 
 
 def _compute_status(link: ShareLink, now: datetime | None = None) -> ShareLinkStatus:
@@ -78,18 +130,21 @@ def _batch_fetch_owned_share_entities(
         "certificate": Certificate,
         "experience": Experience,
         "achievement": Achievement,
+        "skill": Skill,
+        "document": Document,
+        "resume": Resume,
     }
     for item_type, item_ids in ids_by_type.items():
         model = model_map.get(item_type)
         if model is None or not item_ids:
             continue
-        rows = (
-            db.execute(
-                select(model).where(model.id.in_(item_ids), model.user_id == user_id)
+        stmt = select(model).where(model.id.in_(item_ids), model.user_id == user_id)
+        if item_type == "document":
+            stmt = stmt.where(
+                Document.storage_state == "trusted",
+                Document.processing_status == "ready",
             )
-            .scalars()
-            .all()
-        )
+        rows = db.execute(stmt).scalars().all()
         fetched[item_type] = {row.id: row for row in rows}
     return fetched
 
@@ -123,6 +178,12 @@ def _resolve_owned_items(
                 label = f"{row.role} at {row.organization}"
             elif item.type == "achievement":
                 label = row.title
+            elif item.type == "skill":
+                label = f"{row.name} ({row.proficiency})" if row.proficiency else row.name
+            elif item.type == "document":
+                label = row.title
+            elif item.type == "resume":
+                label = f"{row.title} — {row.target_role}" if row.target_role else row.title
 
         if label is None:
             raise ValidationAppError(
@@ -145,7 +206,21 @@ def _to_share_link_response(
         if settings and settings.FRONTEND_BASE_URL
         else ""
     )
-    token_part = raw_token if raw_token is not None else f"{link.token_prefix}..."
+    status_val = _compute_status(link)
+    effective_token = raw_token
+    if (
+        effective_token is None
+        and status_val == "active"
+        and link.token_ciphertext
+        and settings is not None
+    ):
+        effective_token = _decrypt_share_token(
+            link.token_ciphertext,
+            user_id=link.user_id,
+            token_prefix=link.token_prefix,
+            settings=settings,
+        )
+    token_part = effective_token if effective_token is not None else f"{link.token_prefix}..."
     url = f"{base_url}/shared/{token_part}" if base_url else f"/shared/{token_part}"
     return ShareLinkResponse(
         id=link.id,
@@ -154,7 +229,7 @@ def _to_share_link_response(
         items=[ShareItemSummary.model_validate(i) for i in (link.items or [])],
         expires_at=link.expires_at,
         allow_download=link.allow_download,
-        status=_compute_status(link),
+        status=status_val,
         access_count=link.access_count,
         last_accessed_at=link.last_accessed_at,
         created_at=link.created_at,
@@ -197,11 +272,23 @@ def create_share_link(
         )
     resolved_items = _resolve_owned_items(db, user_id=user_id, items=payload.items)
     raw_token = secrets.token_urlsafe(32)
+    token_prefix = raw_token[:12]
+    token_ciphertext = (
+        _encrypt_share_token(
+            raw_token,
+            user_id=user_id,
+            token_prefix=token_prefix,
+            settings=settings,
+        )
+        if settings is not None
+        else None
+    )
     link = ShareLink(
         user_id=user_id,
         label=payload.label,
         token_hash=_hash_share_token(raw_token),
-        token_prefix=raw_token[:12],
+        token_prefix=token_prefix,
+        token_ciphertext=token_ciphertext,
         items=resolved_items,
         expires_at=expires_at,
         allow_download=payload.allow_download,
@@ -381,13 +468,18 @@ def access_shared_bundle(
             bundle_items.append(
                 SharedBundleItem(
                     type="education",
+                    id=row.id,
                     data={
                         "institution": row.institution,
+                        "university_or_board": row.university_or_board,
+                        "education_level": row.education_level,
                         "degree": row.degree,
                         "branch": row.branch,
+                        "specialization": row.specialization,
                         "start_year": row.start_year,
                         "end_year": row.end_year,
                         "is_current": row.is_current,
+                        "description": row.description,
                     },
                 )
             )
@@ -395,12 +487,18 @@ def access_shared_bundle(
             bundle_items.append(
                 SharedBundleItem(
                     type="project",
+                    id=row.id,
                     data={
                         "title": row.title,
                         "summary": row.summary,
+                        "description": row.description,
+                        "category": row.category,
                         "technologies": list(row.technologies or []),
                         "github_url": row.github_url,
                         "live_url": row.live_url,
+                        "start_date": row.start_date.isoformat() if row.start_date else None,
+                        "end_date": row.end_date.isoformat() if row.end_date else None,
+                        "is_ongoing": row.is_ongoing,
                     },
                 )
             )
@@ -408,10 +506,14 @@ def access_shared_bundle(
             bundle_items.append(
                 SharedBundleItem(
                     type="certificate",
+                    id=row.id,
                     data={
                         "name": row.name,
                         "issuer": row.issuer,
+                        "category": row.category,
                         "issue_date": row.issue_date.isoformat() if row.issue_date else None,
+                        "expiry_date": row.expiry_date.isoformat() if row.expiry_date else None,
+                        "credential_id": row.credential_id,
                         "verification_url": row.verification_url,
                     },
                 )
@@ -420,13 +522,18 @@ def access_shared_bundle(
             bundle_items.append(
                 SharedBundleItem(
                     type="experience",
+                    id=row.id,
                     data={
+                        "type": row.type,
                         "organization": row.organization,
                         "role": row.role,
+                        "location": row.location,
+                        "is_remote": row.is_remote,
                         "start_date": row.start_date.isoformat(),
                         "end_date": row.end_date.isoformat() if row.end_date else None,
                         "is_current": row.is_current,
                         "description": row.description,
+                        "highlights": list(row.highlights or []),
                     },
                 )
             )
@@ -434,11 +541,64 @@ def access_shared_bundle(
             bundle_items.append(
                 SharedBundleItem(
                     type="achievement",
+                    id=row.id,
                     data={
                         "title": row.title,
+                        "category": row.category,
                         "organization": row.organization,
                         "date": row.date.isoformat() if row.date else None,
                         "description": row.description,
+                    },
+                )
+            )
+        elif item_type == "skill":
+            bundle_items.append(
+                SharedBundleItem(
+                    type="skill",
+                    id=row.id,
+                    data={
+                        "name": row.name,
+                        "category": row.category,
+                        "proficiency": row.proficiency,
+                    },
+                )
+            )
+        elif item_type == "document":
+            bundle_items.append(
+                SharedBundleItem(
+                    type="document",
+                    id=row.id,
+                    data={
+                        "id": str(row.id),
+                        "title": row.title,
+                        "original_filename": row.original_filename,
+                        "category": row.category,
+                        "mime_type": row.mime_type,
+                        "size_bytes": row.size_bytes,
+                        "notes": row.notes,
+                    },
+                )
+            )
+        elif item_type == "resume":
+            raw_personal = row.personal if isinstance(row.personal, dict) else {}
+            safe_personal = {
+                key: raw_personal.get(key)
+                for key in ("full_name", "headline", "location", "website", "links")
+                if raw_personal.get(key) is not None
+            }
+            bundle_items.append(
+                SharedBundleItem(
+                    type="resume",
+                    id=row.id,
+                    data={
+                        "title": row.title,
+                        "target_role": row.target_role,
+                        "status": row.status,
+                        "summary": row.summary,
+                        "personal": safe_personal,
+                        "sections": list(row.sections or []),
+                        "custom_sections": list(row.custom_sections or []),
+                        "content": dict(row.content or {}),
                     },
                 )
             )
@@ -476,6 +636,74 @@ def access_shared_bundle(
         allow_download=link.allow_download,
         items=bundle_items,
     )
+
+
+def get_shared_document_url(
+    db: Session,
+    *,
+    raw_token: str,
+    document_id: uuid.UUID,
+    disposition: Literal["inline", "attachment"],
+    settings: Settings,
+) -> tuple[str, datetime]:
+    """Generate a short-lived signed URL for a document explicitly included in an active share link."""
+    cleaned_token = raw_token.strip()
+    if len(cleaned_token) < 16 or len(cleaned_token) > 256:
+        raise ResourceNotFoundError(
+            message="Invalid share token",
+            public_message="Shared link is invalid or has expired.",
+            error_code="SHARE_LINK_NOT_FOUND",
+        )
+
+    token_hash = _hash_share_token(cleaned_token)
+    link_row = db.execute(
+        select(ShareLink, User.is_active)
+        .join(User, User.id == ShareLink.user_id)
+        .where(ShareLink.token_hash == token_hash)
+    ).one_or_none()
+    if link_row is None:
+        raise ResourceNotFoundError(
+            message="Share link inactive or missing",
+            public_message="Shared link is invalid or has expired.",
+            error_code="SHARE_LINK_NOT_FOUND",
+        )
+    link, owner_is_active = link_row
+    if not owner_is_active or _compute_status(link) != "active":
+        raise ResourceNotFoundError(
+            message="Share link inactive or missing",
+            public_message="Shared link is invalid or has expired.",
+            error_code="SHARE_LINK_NOT_FOUND",
+        )
+
+    is_included = any(
+        isinstance(ref, dict)
+        and ref.get("type") == "document"
+        and str(ref.get("id")) == str(document_id)
+        for ref in (link.items or [])
+    )
+    if not is_included:
+        raise ResourceNotFoundError(
+            message="Document not included in share link",
+            public_message="Document not found in this shared bundle.",
+            error_code="DOCUMENT_NOT_FOUND",
+        )
+
+    if disposition == "attachment" and not link.allow_download:
+        raise AppException(
+            status_code=403,
+            message="Downloads disabled for share link",
+            public_message="Downloads are disabled for this share link.",
+            error_code="DOWNLOAD_NOT_ALLOWED",
+        )
+
+    _doc, url, expires_at = document_service.get_document_signed_url(
+        db,
+        user_id=link.user_id,
+        document_id=document_id,
+        disposition=disposition,
+        settings=settings,
+    )
+    return url, expires_at
 
 
 LOOPBACK_HOSTNAMES: frozenset[str] = frozenset(

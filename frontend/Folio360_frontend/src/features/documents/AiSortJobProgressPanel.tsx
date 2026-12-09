@@ -91,29 +91,21 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
   return (
     <section
       aria-labelledby="ai-sort-job-heading"
-      className="space-y-4 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-5"
+      className="space-y-3 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-4"
     >
-      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-              STEP 2 — JOB PROGRESS
-            </span>
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] ${jobMeta.badgeClass}`}
             >
               {jobMeta.isActive && <Loader2 className="h-3 w-3 animate-spin" />}
               {jobMeta.label}
             </span>
-            {job.allow_reclassify && (
-              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-                Reclassify enabled
-              </span>
-            )}
           </div>
           <h2
             id="ai-sort-job-heading"
-            className="mt-1 font-serif text-2xl text-[var(--text-primary)]"
+            className="mt-1 font-serif text-xl text-[var(--text-primary)]"
           >
             {job.completed_documents} of {job.total_documents} classified
             {job.failed_documents > 0 ? ` · ${job.failed_documents} failed` : ''}
@@ -178,13 +170,13 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
             style={{ width: `${pct}%` }}
           />
         </div>
-        <p className="font-mono text-[11px] text-[var(--text-secondary)]" role="status" aria-live="polite">
+        <p className="text-xs text-[var(--text-secondary)]" role="status" aria-live="polite">
           {jobMeta.isActive
-            ? 'Jobs run asynchronously in the background. You can navigate away and return safely.'
+            ? 'Sorting in the background — you can stay here or continue working elsewhere.'
             : job.status === 'completed'
-              ? 'All documents in this batch were classified. Review and confirm categories below.'
+              ? 'Classification finished. Review and confirm categories below.'
               : job.status === 'partial_failure'
-                ? `${job.completed_documents} document(s) succeeded and can be reviewed below; ${job.failed_documents} failed.`
+                ? `${job.completed_documents} succeeded and can be reviewed below; ${job.failed_documents} failed.`
                 : 'No documents in this batch could be classified.'}
         </p>
       </div>
@@ -219,8 +211,8 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
         </div>
       )}
 
-      {/* Per-item stacked list (mobile friendly) */}
-      <div className="space-y-2">
+      {/* Per-item stacked list (bounded scroll in right column) */}
+      <div className="max-h-[240px] space-y-2 overflow-y-auto pr-1">
         {job.items.map((item) => {
           const doc = documentsById[item.document_id];
           const itemMeta = getItemBadgeMeta(item.status);
@@ -241,7 +233,7 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {item.attempt_count > 0 && (
+                {item.attempt_count > 1 && (
                   <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                     Attempt {item.attempt_count}
                   </span>
@@ -263,10 +255,7 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
       </div>
 
       {failedItems.length > 0 && !jobMeta.isActive && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
-          <p className="text-xs text-[var(--text-secondary)]">
-            Failed items leave your original Document Vault files untouched.
-          </p>
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
           <PillButton
             variant="secondary"
             size="sm"

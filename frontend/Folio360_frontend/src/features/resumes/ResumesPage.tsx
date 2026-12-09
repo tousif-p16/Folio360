@@ -13,6 +13,7 @@ import {
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { CategoryDocumentsSection } from '@/features/documents/CategoryDocumentsSection';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import {
   achievementsService,
   certificatesService,
@@ -57,9 +58,21 @@ export const ResumesPage: React.FC = () => {
   const [activeResume, setActiveResume] = useState<Resume | null>(null);
   const [editorInitialTab, setEditorInitialTab] = useState<'editor' | 'ai'>('editor');
   const [pendingCreateTab, setPendingCreateTab] = useState<'editor' | 'ai'>('editor');
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiClientError | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionErrorState] = useState<string | null>(null);
+
+  const setActionError = useCallback(
+    (msg: string | null) => {
+      if (hasHost) {
+        if (msg) notifyError(msg, 'Resume Studio');
+      } else {
+        setActionErrorState(msg);
+      }
+    },
+    [hasHost, notifyError],
+  );
 
   // Create modal state (Title & Target Role prompt before opening Studio)
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -220,6 +233,7 @@ export const ResumesPage: React.FC = () => {
     try {
       const copy = await resumesService.duplicate(resumeId);
       setResumes((prev) => [copy, ...prev]);
+      notifySuccess(`Duplicated "${copy.title}".`, 'Resume Studio');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to duplicate resume.');
     }
@@ -231,8 +245,10 @@ export const ResumesPage: React.FC = () => {
     setActionError(null);
     try {
       await resumesService.remove(confirmDeleteItem.id);
+      const removedTitle = confirmDeleteItem.title;
       setResumes((prev) => prev.filter((r) => r.id !== confirmDeleteItem.id));
       setConfirmDeleteItem(null);
+      notifySuccess(`Deleted "${removedTitle}".`, 'Resume Studio');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to delete resume.');
     } finally {
@@ -251,6 +267,7 @@ export const ResumesPage: React.FC = () => {
       const updated = await resumesService.update(resumeId, { title: cleaned });
       setResumes((prev) => prev.map((r) => (r.id === resumeId ? updated : r)));
       setRenamingId(null);
+      notifySuccess(`Renamed resume to "${cleaned}".`, 'Resume Studio');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to rename resume.');
     }
@@ -366,7 +383,7 @@ export const ResumesPage: React.FC = () => {
         </button>
       </div>
 
-      {actionError && (
+      {!hasHost && actionError && (
         <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
           <span>{actionError}</span>
           <button

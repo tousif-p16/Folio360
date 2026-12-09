@@ -19,6 +19,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/design/components/Editor
 import { PillButton } from '@/design/components/PillButton';
 import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
 import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
 import { DocumentStatusBadge } from '@/features/documents/DocumentStatusBadge';
 import { DOCUMENT_CATEGORY_OPTIONS } from '@/features/documents/DocumentUploadWidget';
@@ -69,13 +70,28 @@ export const ExperiencePage: React.FC = () => {
   const aiSortNotification = useAiSortNotification();
   const notifBatchVersion = aiSortNotification?.batchVersion ?? 0;
 
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [actionBanner, setActionBanner] = useState<{
+  const [actionBanner, setActionBannerState] = useState<{
     tone: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const setActionBanner = useCallback(
+    (next: { tone: 'success' | 'error'; message: string } | null) => {
+      if (hasHost) {
+        if (next) {
+          if (next.tone === 'success') notifySuccess(next.message, 'Experience');
+          else notifyError(next.message, 'Experience');
+        }
+      } else {
+        setActionBannerState(next);
+      }
+    },
+    [hasHost, notifyError, notifySuccess],
+  );
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -649,10 +665,7 @@ export const ExperiencePage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col justify-between gap-6 border-b border-[var(--border-subtle)] pb-8 md:flex-row md:items-end">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-secondary)]">
-            MODULE 09 — EXPERIENCE
-          </p>
-          <h1 className="mt-2 font-serif text-4xl font-normal tracking-[-0.015em] text-[var(--text-primary)]">
+          <h1 className="font-serif text-4xl font-normal tracking-[-0.015em] text-[var(--text-primary)]">
             Experience Timeline
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -680,7 +693,7 @@ export const ExperiencePage: React.FC = () => {
         </div>
       </div>
 
-      {actionBanner && (
+      {!hasHost && actionBanner && (
         <div
           role="status"
           className={`mt-6 flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${

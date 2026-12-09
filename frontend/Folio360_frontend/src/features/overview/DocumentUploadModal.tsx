@@ -51,7 +51,7 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="overview-upload-modal-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
           <div>
@@ -75,37 +75,51 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
           </button>
         </div>
 
-        <div className="overflow-y-auto px-6 py-5">
-          <DocumentUploadWidget
-            onUploaded={onUploaded}
-            showAiSortOption
-            onAiSortBatchStarted={onClose}
-          />
-        </div>
+        <DocumentUploadWidget
+          onUploaded={onUploaded}
+          showAiSortOption
+          onAiSortBatchStarted={onClose}
+          bodyClassName="overflow-y-auto px-6 py-5"
+          renderFooter={({ aiSortControl, uploadButton }) => (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40 px-6 py-4">
+              {/* Bottom-left: Close */}
+              <div className="flex items-center">
+                <PillButton variant="secondary" size="sm" onClick={onClose}>
+                  Close
+                </PillButton>
+              </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40 px-6 py-3.5">
-          <div className="flex flex-wrap items-center gap-4">
-            <Link
-              to="/workspace/documents"
-              onClick={onClose}
-              className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              Open Document Vault
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-            <Link
-              to="/workspace/documents/ai-sort"
-              onClick={onClose}
-              className="inline-flex items-center gap-1 font-mono text-xs text-[var(--accent)] hover:opacity-80"
-            >
-              Open AI Sort
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-          <PillButton variant="secondary" size="sm" onClick={onClose}>
-            Close
-          </PillButton>
-        </div>
+              {/* Middle: Secondary workspace navigation links */}
+              <div className="flex flex-wrap items-center justify-center gap-4">
+                <Link
+                  to="/workspace/documents"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                >
+                  Open Document Vault
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+                <span aria-hidden="true" className="text-[var(--border-medium)]">
+                  ·
+                </span>
+                <Link
+                  to="/workspace/documents/ai-sort"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1 font-mono text-xs text-[var(--accent)] transition-opacity hover:opacity-80"
+                >
+                  Open AI Sort
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              {/* Bottom-right: Primary upload actions */}
+              <div className="flex flex-wrap items-center gap-2">
+                {aiSortControl}
+                {uploadButton}
+              </div>
+            </div>
+          )}
+        />
       </div>
     </div>
   );

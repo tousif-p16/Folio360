@@ -20,6 +20,7 @@ import { useAuth } from '@/app/AuthContext';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { useTheme } from '@/design/theme';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import {
   validateConfirmPassword,
   validateEmail,
@@ -127,8 +128,29 @@ const SettingsSwitchRow: React.FC<SwitchRowProps> = ({
   </label>
 );
 
+function useSettingsFeedback(
+  hasHost: boolean,
+  notifyFn: (msg: string, title?: string) => void,
+  title: string,
+): [string | null, React.Dispatch<React.SetStateAction<string | null>>] {
+  const [value, setValue] = useState<string | null>(null);
+  const setter: React.Dispatch<React.SetStateAction<string | null>> = useCallback(
+    (next) => {
+      if (hasHost) {
+        const resolved = typeof next === 'function' ? next(null) : next;
+        if (resolved) notifyFn(resolved, title);
+      } else {
+        setValue(next);
+      }
+    },
+    [hasHost, notifyFn, title],
+  );
+  return [hasHost ? null : value, setter];
+}
+
 export const SettingsPage: React.FC = () => {
   const { user, logout, logoutAll, refreshUser } = useAuth();
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const { preference, setTheme } = useTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -147,40 +169,100 @@ export const SettingsPage: React.FC = () => {
   const [newEmail, setNewEmail] = useState('');
   const [emailChangePassword, setEmailChangePassword] = useState('');
   const [requestingEmailChange, setRequestingEmailChange] = useState(false);
-  const [emailChangeSuccess, setEmailChangeSuccess] = useState<string | null>(null);
-  const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
+  const [emailChangeSuccess, setEmailChangeSuccess] = useSettingsFeedback(
+    hasHost,
+    notifySuccess,
+    'Account Email',
+  );
+  const [emailChangeError, setEmailChangeError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'Account Email',
+  );
   const [exportingData, setExportingData] = useState(false);
-  const [exportSuccess, setExportSuccess] = useState<string | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportSuccess, setExportSuccess] = useSettingsFeedback(
+    hasHost,
+    notifySuccess,
+    'Data Export',
+  );
+  const [exportError, setExportError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'Data Export',
+  );
 
   // Visibility save state
   const [savingVisibility, setSavingVisibility] = useState(false);
-  const [visibilitySuccess, setVisibilitySuccess] = useState<string | null>(null);
-  const [visibilityError, setVisibilityError] = useState<string | null>(null);
+  const [visibilitySuccess, setVisibilitySuccess] = useSettingsFeedback(
+    hasHost,
+    notifySuccess,
+    'Public Visibility',
+  );
+  const [visibilityError, setVisibilityError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'Public Visibility',
+  );
 
   // Theme preference state (synced with ThemeContext)
   const [savingTheme, setSavingTheme] = useState(false);
-  const [themeSuccess, setThemeSuccess] = useState<string | null>(null);
-  const [themeError, setThemeError] = useState<string | null>(null);
+  const [themeSuccess, setThemeSuccess] = useSettingsFeedback(
+    hasHost,
+    notifySuccess,
+    'Theme',
+  );
+  const [themeError, setThemeError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'Theme',
+  );
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useSettingsFeedback(
+    hasHost,
+    notifySuccess,
+    'Password',
+  );
+  const [passwordError, setPasswordError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'Password',
+  );
 
   // Session & connections state
   const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
   const [signingOutAll, setSigningOutAll] = useState(false);
-  const [sessionFeedback, setSessionFeedback] = useState<string | null>(null);
-  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [sessionFeedback, setSessionFeedback] = useSettingsFeedback(
+    hasHost,
+    notifySuccess,
+    'Sessions',
+  );
+  const [sessionError, setSessionError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'Sessions',
+  );
   const [disconnectingProvider, setDisconnectingProvider] = useState<OAuthProvider | null>(null);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
-  const [connectionSuccess, setConnectionSuccess] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'Connected Accounts',
+  );
+  const [connectionSuccess, setConnectionSuccess] = useSettingsFeedback(
+    hasHost,
+    notifySuccess,
+    'Connected Accounts',
+  );
   const [disconnectingGithub, setDisconnectingGithub] = useState(false);
-  const [githubError, setGithubError] = useState<string | null>(null);
+  const [githubError, setGithubError] = useSettingsFeedback(
+    hasHost,
+    notifyError,
+    'GitHub Integration',
+  );
 
   // Delete account modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);

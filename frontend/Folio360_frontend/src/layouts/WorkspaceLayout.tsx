@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
-  Bell,
   Briefcase,
   ChevronDown,
   FileText,
@@ -28,6 +27,8 @@ import {
   AiSortNotificationProvider,
   AiSortPopdownNotification,
 } from '@/features/documents/AiSortNotificationContext';
+import { NavbarNotificationCenter } from '@/features/notifications/NavbarNotificationCenter';
+import { NotificationProvider } from '@/features/notifications/NotificationContext';
 import { resolveAvatarUrl } from '@/features/profile/profileHelpers';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { analyticsService } from '@/services/api';
@@ -138,9 +139,10 @@ export const WorkspaceLayout: React.FC = () => {
   );
 
   return (
-    <AiSortNotificationProvider onDashboardRefresh={refetchDashboard}>
-      <div className="min-h-screen flex flex-col overflow-x-hidden bg-[var(--bg-main)] text-[var(--text-primary)]">
-        <AiSortPopdownNotification />
+    <NotificationProvider>
+      <AiSortNotificationProvider onDashboardRefresh={refetchDashboard}>
+        <div className="min-h-screen flex flex-col overflow-x-clip bg-[var(--bg-main)] text-[var(--text-primary)]">
+          <AiSortPopdownNotification />
       {/* Top Bar */}
       <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/95 px-4 md:px-8 backdrop-blur-sm">
         <div className="flex items-center gap-2.5">
@@ -175,68 +177,16 @@ export const WorkspaceLayout: React.FC = () => {
           </div>
 
           {/* Activity / Notifications Popover */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setActivityOpen((v) => !v);
-                setUserMenuOpen(false);
-              }}
-              aria-label="Recent activity and reviews"
-              aria-expanded={activityOpen}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              <Bell className="h-4 w-4" strokeWidth={1.75} />
-              {(dashboard?.counts.pending_reviews ?? 0) > 0 && (
-                <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-              )}
-            </button>
-
-            {activityOpen && (
-              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] p-4 shadow-lg">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                    Activity &amp; Reviews
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActivityOpen(false)}
-                    aria-label="Close activity"
-                    className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                {(dashboard?.counts.pending_reviews ?? 0) > 0 && (
-                  <Link
-                    to="/workspace/documents"
-                    onClick={() => setActivityOpen(false)}
-                    className="mt-3 block rounded-lg border border-[var(--border-accent)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-primary)] hover:opacity-90"
-                  >
-                    {dashboard?.counts.pending_reviews} document awaiting OCR review
-                  </Link>
-                )}
-
-                {(dashboard?.recent_activity ?? []).length === 0 ? (
-                  <p className="mt-3 py-2 text-xs text-[var(--text-secondary)]">
-                    No recent activity yet.
-                  </p>
-                ) : (
-                  <ul className="mt-3 divide-y divide-[var(--border-subtle)]">
-                    {(dashboard?.recent_activity ?? []).slice(0, 4).map((ev) => (
-                      <li key={ev.id} className="py-2 text-xs">
-                        <p className="text-[var(--text-primary)]">{ev.label}</p>
-                        <p className="mt-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
-                          {ev.verb} · {ev.entity_type}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
+          <NavbarNotificationCenter
+            open={activityOpen}
+            onToggle={() => {
+              setActivityOpen((v) => !v);
+              setUserMenuOpen(false);
+            }}
+            onClose={() => setActivityOpen(false)}
+            pendingReviewsCount={dashboard?.counts.pending_reviews ?? 0}
+            recentActivity={dashboard?.recent_activity ?? []}
+          />
 
           {/* User Avatar Dropdown */}
           <div className="relative">
@@ -388,6 +338,7 @@ export const WorkspaceLayout: React.FC = () => {
         </main>
       </div>
       </div>
-    </AiSortNotificationProvider>
+      </AiSortNotificationProvider>
+    </NotificationProvider>
   );
 };

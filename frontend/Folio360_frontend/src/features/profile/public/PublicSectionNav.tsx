@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import type { PublicNavSection, PublicSectionId } from './resolvePublicProfileSections';
+
+export interface SectionNavItem {
+  id: string;
+  indexLabel: string;
+  label: string;
+  count?: number;
+}
 
 interface PublicSectionNavProps {
-  sections: PublicNavSection[];
+  sections: SectionNavItem[];
 }
 
 export const PublicSectionNav: React.FC<PublicSectionNavProps> = ({ sections }) => {
-  const [activeId, setActiveId] = useState<PublicSectionId | null>(sections[0]?.id ?? null);
+  const [activeId, setActiveId] = useState<string | null>(sections[0]?.id ?? null);
 
   useEffect(() => {
     setActiveId(sections[0]?.id ?? null);
@@ -39,7 +45,7 @@ export const PublicSectionNav: React.FC<PublicSectionNavProps> = ({ sections }) 
           const topmost = Array.from(intersecting).sort(
             (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top,
           )[0];
-          setActiveId(topmost.id as PublicSectionId);
+          setActiveId(topmost.id);
         }
       },
       {

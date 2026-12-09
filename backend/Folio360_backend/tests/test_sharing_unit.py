@@ -24,9 +24,22 @@ from app.services.sharing_service import (
 )
 
 
-def test_share_link_rejects_document_type() -> None:
+def test_share_link_accepts_all_supported_item_types_and_rejects_unknown() -> None:
+    for item_type in (
+        "education",
+        "certificate",
+        "project",
+        "experience",
+        "achievement",
+        "skill",
+        "document",
+        "resume",
+    ):
+        parsed = ShareItemInput(type=item_type, id=uuid.uuid4())  # type: ignore[arg-type]
+        assert parsed.type == item_type
+
     with pytest.raises(ValidationError):
-        ShareItemInput(type="document", id=uuid.uuid4())  # type: ignore[arg-type]
+        ShareItemInput(type="unknown_type", id=uuid.uuid4())  # type: ignore[arg-type]
 
 
 def test_share_link_rejects_blank_label() -> None:

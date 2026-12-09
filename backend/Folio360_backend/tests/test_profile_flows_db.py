@@ -889,9 +889,12 @@ def test_profile_avatar_upload_replace_serve_and_delete(
         assert served1.headers["content-type"].startswith("image/png")
         assert served1.headers["x-content-type-options"] == "nosniff"
 
-        # /auth/me and /profile/me report avatar_url
-        assert client.get("/api/v1/profile/me", headers=headers).json()["avatar_url"] == avatar_url_1
-        assert client.get("/api/v1/auth/me", headers=headers).json()["avatar_url"] == avatar_url_1
+        # /auth/me and /profile/me report avatar_url (ignore second-level token timestamp tick)
+        profile_avatar_url = client.get("/api/v1/profile/me", headers=headers).json()["avatar_url"]
+        me_avatar_url = client.get("/api/v1/auth/me", headers=headers).json()["avatar_url"]
+        assert profile_avatar_url.split("&token=")[0] == avatar_url_1.split("&token=")[0]
+        assert me_avatar_url.split("&token=")[0] == avatar_url_1.split("&token=")[0]
+        assert client.get(profile_avatar_url).status_code == 200
 
         # Replace with a second PNG -> old stored blob is removed
         up2 = client.post(

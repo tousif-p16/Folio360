@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import tempfile
 import threading
 import time
 
@@ -21,7 +22,12 @@ from app.services.replication_service import (
 
 logger = logging.getLogger("folio360.worker.storage")
 
-_HEARTBEAT_PATH = Path(os.environ.get("STORAGE_WORKER_HEARTBEAT_FILE", "/tmp/folio360_storage_worker_heartbeat"))
+_HEARTBEAT_PATH = Path(
+    os.environ.get(
+        "STORAGE_WORKER_HEARTBEAT_FILE",
+        str(Path(tempfile.gettempdir()) / "folio360_storage_worker_heartbeat"),
+    )
+)
 
 
 def _touch_heartbeat(path: Path = _HEARTBEAT_PATH) -> None:

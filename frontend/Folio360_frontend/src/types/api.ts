@@ -871,6 +871,7 @@ export interface DocumentUploadResponse {
 
 export interface DocumentPreviewUrl extends SignedUrl {
   mime_type: DocumentMimeType;
+  content_url?: string | null;
 }
 
 /* --- 5.12 AI Document Analysis (/documents/{id}/analysis) --- */
@@ -1480,7 +1481,9 @@ export type ShareItemType =
   | 'certificate'
   | 'project'
   | 'experience'
-  | 'achievement';
+  | 'achievement'
+  | 'skill'
+  | 'resume';
 
 export interface ShareLinkCreate {
   label: string;
@@ -1534,13 +1537,15 @@ export interface SharedBundle {
   items: (
     | {
         type: 'document';
-        id: UUID;
-        title: string;
-        mime_type: string;
-        category: string;
+        id?: UUID;
+        title?: string;
+        mime_type?: string;
+        category?: string;
+        data?: Record<string, unknown>;
       }
     | {
         type: Exclude<ShareItemType, 'document'>;
+        id?: UUID;
         data: Record<string, unknown>;
       }
   )[];
