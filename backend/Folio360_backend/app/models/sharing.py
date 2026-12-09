@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
@@ -65,6 +66,7 @@ class ShareLink(Base, TimestampMixin):
     label: Mapped[str] = mapped_column(String(120), nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     token_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_ciphertext: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     items: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB,
         nullable=False,

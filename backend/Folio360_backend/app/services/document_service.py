@@ -945,6 +945,30 @@ def get_document_signed_url(
     return doc, url, expires_at
 
 
+def get_document_preview_content(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    document_id: uuid.UUID,
+    settings: Settings,
+    storage: StorageBackend | None = None,
+) -> tuple[Document, bytes]:
+    """Authorize ownership + ready/trusted state and return raw bytes for same-origin previews."""
+    doc = get_document_by_id(db, user_id=user_id, document_id=document_id)
+    _assert_document_accessible(
+        doc,
+        trusted_namespace=settings.DOCUMENT_TRUSTED_NAMESPACE,
+        for_content_stream=True,
+    )
+    backend = storage or resolve_document_storage(
+        primary_provider=doc.primary_provider,
+        storage_backend=doc.storage_backend,
+        settings=settings,
+    )
+    content = backend.read_bytes(storage_key=doc.storage_key)
+    return doc, content
+
+
 def get_local_document_content(
     db: Session,
     *,
@@ -1135,6 +1159,7 @@ __all__ = [
     "InvalidDocumentStateTransitionError",
     "delete_document",
     "get_document_by_id",
+    "get_document_preview_content",
     "get_document_signed_url",
     "get_local_document_content",
     "list_documents",

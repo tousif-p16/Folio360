@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Eye, FileImage, FileText, Loader2 } from 'lucide-react';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { documentsService, openDocumentSignedUrl } from '@/services/api';
+import { tokenStore } from '@/services/http';
 import type { DocumentRef } from '@/types/api';
 import {
   clearDocumentThumbnailCache,
@@ -15,7 +16,7 @@ export { clearDocumentThumbnailCache };
 interface DocumentThumbnailProps {
   doc: DocumentRef;
   extraCount?: number;
-  size?: 'card' | 'modal';
+  size?: 'sm' | 'md' | 'card' | 'modal';
   onPreviewClick?: (doc: DocumentRef) => void;
 }
 
@@ -94,7 +95,14 @@ async function fetchAndRenderThumbnail(doc: DocumentRef): Promise<string> {
 
   const task = (async () => {
     const signed = await documentsService.getPreviewUrl(doc.id);
-    const response = await fetch(signed.url);
+    const sameOriginContentUrl =
+      signed.content_url && signed.content_url.startsWith('/') ? signed.content_url : null;
+    const token = sameOriginContentUrl ? tokenStore.getAccessToken() : null;
+    const response = sameOriginContentUrl
+      ? await fetch(sameOriginContentUrl, {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        })
+      : await fetch(signed.url);
     if (!response.ok) {
       throw new Error(`Preview fetch failed (${response.status})`);
     }
@@ -214,7 +222,15 @@ export const DocumentThumbnail: React.FC<DocumentThumbnailProps> = ({
     }
   };
 
-  const sizeClass = size === 'card' ? 'h-24 w-28 shrink-0' : 'h-36 w-full';
+  const isSmall = size === 'sm';
+  const sizeClass =
+    size === 'sm'
+      ? 'h-12 w-12 shrink-0'
+      : size === 'md'
+        ? 'h-20 w-20 shrink-0'
+        : size === 'card'
+          ? 'h-24 w-28 shrink-0'
+          : 'h-36 w-full';
 
   return (
     <button
@@ -224,7 +240,7 @@ export const DocumentThumbnail: React.FC<DocumentThumbnailProps> = ({
       disabled={openingPreview}
       title={`Preview ${doc.title}${extraCount > 0 ? ` (+${extraCount} more)` : ''}`}
       aria-label={`Preview attached document ${doc.title}`}
-      className={`group relative flex ${sizeClass} cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] p-1 transition-colors hover:border-[var(--accent)] disabled:cursor-wait`}
+      className={`group relative flex ${sizeClass} cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] ${isSmall ? 'p-0.5' : 'p-1'} transition-colors hover:border-[var(--accent)] disabled:cursor-wait`}
     >
       {supportsVisualRender ? (
         loading ? (
@@ -237,26 +253,28 @@ export const DocumentThumbnail: React.FC<DocumentThumbnailProps> = ({
             className="h-full w-full rounded object-contain"
           />
         ) : (
-          <div className="flex flex-col items-center gap-1 px-1.5 text-center">
+          <div className="flex flex-col items-center gap-0.5 px-1 text-center">
             {isPdfMimeType(doc.mime_type) ? (
-              <FileText className="h-5 w-5 text-[var(--accent)]" />
+              <FileText className={`${isSmall ? 'h-4 w-4' : 'h-5 w-5'} text-[var(--accent)]`} />
             ) : (
-              <FileImage className="h-5 w-5 text-[var(--accent)]" />
+              <FileImage className={`${isSmall ? 'h-4 w-4' : 'h-5 w-5'} text-[var(--accent)]`} />
             )}
-            <span className="font-mono text-[9px] uppercase text-[var(--text-secondary)]">
+            <span className={`font-mono ${isSmall ? 'text-[8px]' : 'text-[9px]'} uppercase text-[var(--text-secondary)]`}>
               {formatMimeShort(doc.mime_type)}
             </span>
           </div>
         )
       ) : (
-        <div className="flex flex-col items-center gap-1 px-1.5 text-center">
-          <FileText className="h-5 w-5 text-[var(--accent)]" />
-          <span className="font-mono text-[9px] uppercase text-[var(--text-primary)]">
+        <div className="flex flex-col items-center gap-0.5 px-1 text-center">
+          <FileText className={`${isSmall ? 'h-4 w-4' : 'h-5 w-5'} text-[var(--accent)]`} />
+          <span className={`font-mono ${isSmall ? 'text-[8px]' : 'text-[9px]'} uppercase text-[var(--text-primary)]`}>
             {formatMimeShort(doc.mime_type)}
           </span>
-          <span className="line-clamp-1 text-[9px] text-[var(--text-secondary)]">
-            {doc.title}
-          </span>
+          {!isSmall && (
+            <span className="line-clamp-1 text-[9px] text-[var(--text-secondary)]">
+              {doc.title}
+            </span>
+          )}
         </div>
       )}
 
@@ -267,13 +285,17 @@ export const DocumentThumbnail: React.FC<DocumentThumbnailProps> = ({
         </span>
       )}
 
-      <span className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded border border-[var(--border-medium)] bg-[var(--surface-elevated)]/90 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.06em] text-[var(--text-primary)] opacity-0 transition-opacity group-hover:opacity-100">
+      <span
+        className={`pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded border border-[var(--border-medium)] bg-[var(--surface-elevated)]/90 ${
+          isSmall ? 'p-1' : 'px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.06em]'
+        } text-[var(--text-primary)] opacity-0 transition-opacity group-hover:opacity-100`}
+      >
         {openingPreview ? (
           <Loader2 className="h-2.5 w-2.5 animate-spin text-[var(--accent)]" />
         ) : (
           <Eye className="h-2.5 w-2.5 text-[var(--accent)]" />
         )}
-        Open
+        {!isSmall && 'Open'}
       </span>
     </button>
   );

@@ -78,22 +78,18 @@ export const AiSortMassUploadPanel: React.FC<AiSortMassUploadPanelProps> = ({
   return (
     <section
       aria-labelledby="ai-sort-mass-upload-heading"
-      className="space-y-4 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-5"
+      className="space-y-3 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-4"
     >
-      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            MASS UPLOAD TO AI SORT
-          </p>
           <h2
             id="ai-sort-mass-upload-heading"
-            className="mt-1 font-serif text-2xl text-[var(--text-primary)]"
+            className="font-serif text-xl text-[var(--text-primary)]"
           >
-            Upload documents &amp; sort automatically
+            Upload &amp; sort new files
           </h2>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Select up to {AI_SORT_DEFAULT_BATCH_LIMIT} PDF, JPEG, or PNG files (max 10 MB each). A
-            live notification tracks your batch across pages until completed.
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            PDF, JPEG, or PNG · up to {AI_SORT_DEFAULT_BATCH_LIMIT} files (10 MB max each).
           </p>
         </div>
 
@@ -167,21 +163,21 @@ export const AiSortMassUploadPanel: React.FC<AiSortMassUploadPanelProps> = ({
         onClick={() => {
           if (!busy) inputRef.current?.click();
         }}
-        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center transition-colors ${
+        className={`flex cursor-pointer items-center gap-3.5 rounded-xl border border-dashed px-4 py-3.5 text-left transition-colors ${
           dragOver
             ? 'border-[var(--accent)] bg-[var(--bg-secondary)]/80'
             : 'border-[var(--border-medium)] bg-[var(--bg-main)] hover:border-[var(--text-primary)]/40 hover:bg-[var(--bg-secondary)]/40'
         } ${busy ? 'pointer-events-none opacity-60' : ''}`}
       >
-        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--accent)]">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--accent)]">
           <FileUp className="h-4 w-4" />
         </div>
-        <div className="space-y-0.5">
+        <div className="min-w-0 space-y-0.5">
           <p className="text-sm font-medium text-[var(--text-primary)]">
-            Drop multiple PDF, JPEG, or PNG files here, or browse
+            Drop files here, or click to browse
           </p>
-          <p className="font-mono text-[11px] text-[var(--text-secondary)]">
-            Files are safely saved to Document Vault and automatically queued for Gemini classification
+          <p className="text-xs text-[var(--text-secondary)]">
+            Saved privately to your Document Vault and sorted automatically.
           </p>
         </div>
       </div>
@@ -205,7 +201,7 @@ export const AiSortMassUploadPanel: React.FC<AiSortMassUploadPanelProps> = ({
               Auto-queues AI Sort
             </span>
           </div>
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <ul className="max-h-[160px] space-y-1.5 overflow-y-auto pr-1">
             {stagedFiles.map((file, idx) => (
               <li
                 key={`${file.name}-${file.size}-${idx}`}

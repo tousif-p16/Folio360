@@ -222,3 +222,4 @@ class DocumentPreviewUrlResponse(DocumentDownloadUrlResponse):
     """Signed preview URL response for GET /api/v1/documents/{id}/preview."""
 
     mime_type: DocumentMimeType
+    content_url: str | None = None

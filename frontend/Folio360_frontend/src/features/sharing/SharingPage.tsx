@@ -22,37 +22,100 @@ import {
 import { Link } from 'react-router-dom';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import {
   profileService,
-  projectsService,
   sharingService,
 } from '@/services/api';
 import type { ApiClientError } from '@/services/http';
 import type {
   PortfolioAnalytics,
   Profile,
-  Project,
   PublicSettings,
+  ShareItemType,
   ShareLink,
   UUID,
 } from '@/types/api';
+import { CreateShareLinkModal } from './CreateShareLinkModal';
 import {
   downloadQrPng,
   downloadQrSvg,
   generateQrMatrix,
 } from './qrGenerator';
 
+function resolveShareUrl(rawUrl: string): string {
+  const idx = rawUrl.indexOf('/shared/');
+  if (idx !== -1 && typeof window !== 'undefined') {
+    return `${window.location.origin}${rawUrl.slice(idx)}`;
+  }
+  if (rawUrl.startsWith('/') && typeof window !== 'undefined') {
+    return `${window.location.origin}${rawUrl}`;
+  }
+  return rawUrl;
+}
+
+function isShareUrlUsable(rawUrl: string): boolean {
+  return Boolean(rawUrl) && !rawUrl.endsWith('...');
+}
+
+const SHARE_TYPE_LABELS: Record<ShareItemType, [string, string]> = {
+  project: ['Project', 'Projects'],
+  document: ['Document', 'Documents'],
+  education: ['Education', 'Education'],
+  academic_record: ['Academic Record', 'Academic Records'],
+  experience: ['Experience', 'Experiences'],
+  certificate: ['Certificate', 'Certificates'],
+  skill: ['Skill', 'Skills'],
+  achievement: ['Achievement', 'Achievements'],
+  resume: ['Resume', 'Resumes'],
+};
+
+function summarizeShareItems(items: ShareLink['items']): string[] {
+  const counts = new Map<ShareItemType, number>();
+  for (const item of items) {
+    counts.set(item.type, (counts.get(item.type) ?? 0) + 1);
+  }
+  return Array.from(counts.entries()).map(([type, count]) => {
+    const [singular, plural] = SHARE_TYPE_LABELS[type] ?? [type, `${type}s`];
+    return `${count} ${count === 1 ? singular : plural}`;
+  });
+}
+
 export const SharingPage: React.FC = () => {
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [visibility, setVisibility] = useState<PublicSettings | null>(null);
   const [analytics, setAnalytics] = useState<PortfolioAnalytics | null>(null);
   const [links, setLinks] = useState<ShareLink[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiClientError | null>(null);
   const [savingVis, setSavingVis] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const pushSuccess = useCallback(
+    (msg: string) => {
+      if (hasHost) {
+        notifySuccess(msg, 'Sharing & QR');
+      } else {
+        setActionError(null);
+        setActionSuccess(msg);
+      }
+    },
+    [hasHost, notifySuccess],
+  );
+
+  const pushError = useCallback(
+    (msg: string) => {
+      if (hasHost) {
+        notifyError(msg, 'Sharing & QR');
+      } else {
+        setActionSuccess(null);
+        setActionError(msg);
+      }
+    },
+    [hasHost, notifyError],
+  );
   const [qrMode, setQrMode] = useState<'portfolio' | 'vcard'>('portfolio');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedLinkId, setCopiedLinkId] = useState<UUID | null>(null);
@@ -60,27 +123,22 @@ export const SharingPage: React.FC = () => {
 
   // Private share link modal state
   const [showLinkModal, setShowLinkModal] = useState(false);
-  const [linkLabel, setLinkLabel] = useState('');
-  const [linkDays, setLinkDays] = useState(7);
-  const [selectedProjectIds, setSelectedProjectIds] = useState<UUID[]>([]);
-  const [creatingLink, setCreatingLink] = useState(false);
+  const [recentlyCreatedLink, setRecentlyCreatedLink] = useState<ShareLink | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [prof, vis, linksRes, analyticsRes, projRes] = await Promise.all([
+      const [prof, vis, linksRes, analyticsRes] = await Promise.all([
         profileService.getMe(),
         profileService.getVisibility(),
         sharingService.listLinks().catch(() => ({ items: [] as ShareLink[] })),
         sharingService.getPortfolioAnalytics().catch(() => null),
-        projectsService.list().catch(() => ({ items: [] as Project[] })),
       ]);
       setProfile(prof);
       setVisibility(vis);
       setLinks(linksRes.items);
       setAnalytics(analyticsRes);
-      setProjects(projRes.items);
     } catch (err) {
       setError(err as ApiClientError);
     } finally {
@@ -165,9 +223,9 @@ export const SharingPage: React.FC = () => {
           : {}),
       });
       setVisibility(updated);
-      setActionSuccess('Visibility settings saved.');
+      pushSuccess('Visibility settings saved.');
     } catch (err) {
-      setActionError(
+      pushError(
         err instanceof Error ? err.message : 'Unable to save visibility preferences.',
       );
     } finally {
@@ -181,9 +239,10 @@ export const SharingPage: React.FC = () => {
     try {
       await navigator.clipboard.writeText(publicUrl);
       setCopiedUrl(true);
+      pushSuccess('Public portfolio link copied.');
       window.setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
-      setActionError('Unable to copy link to clipboard. Copy the URL manually from the bar.');
+      pushError('Unable to copy link to clipboard. Copy the URL manually from the bar.');
     }
   };
 
@@ -199,32 +258,26 @@ export const SharingPage: React.FC = () => {
     }
   };
 
-  const handleCreateLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (creatingLink || !linkLabel.trim()) return;
-    setCreatingLink(true);
+  const handleCopyShareLink = async (link: ShareLink) => {
+    if (!isShareUrlUsable(link.url)) return;
     setActionError(null);
-    setActionSuccess(null);
+    const resolved = resolveShareUrl(link.url);
     try {
-      const expiresAt = new Date(Date.now() + linkDays * 86400_000).toISOString();
-      const created = await sharingService.createLink({
-        label: linkLabel.trim(),
-        items: selectedProjectIds.map((id) => ({ type: 'project', id })),
-        expires_at: expiresAt,
-        allow_download: false,
-      });
-      setLinks((prev) => [created, ...prev]);
-      setShowLinkModal(false);
-      setLinkLabel('');
-      setSelectedProjectIds([]);
-      setActionSuccess('Private share link created.');
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Unable to create private share link.',
-      );
-    } finally {
-      setCreatingLink(false);
+      await navigator.clipboard.writeText(resolved);
+      setCopiedLinkId(link.id);
+      pushSuccess(`Copied link for "${link.label}".`);
+      window.setTimeout(() => setCopiedLinkId(null), 1500);
+    } catch {
+      pushError('Unable to copy link to clipboard. Use the Open button or copy the URL manually.');
     }
+  };
+
+  const handleLinkCreated = (created: ShareLink) => {
+    setLinks((prev) => [created, ...prev]);
+    setRecentlyCreatedLink(created);
+    setShowLinkModal(false);
+    setActionError(null);
+    pushSuccess(`Private share link "${created.label}" created.`);
   };
 
   const handleRevokeLink = async (linkId: UUID) => {
@@ -237,9 +290,12 @@ export const SharingPage: React.FC = () => {
           l.id === linkId ? { ...l, status: 'revoked', revoked_at: new Date().toISOString() } : l,
         ),
       );
-      setActionSuccess('Share link revoked.');
+      if (recentlyCreatedLink?.id === linkId) {
+        setRecentlyCreatedLink(null);
+      }
+      pushSuccess('Share link revoked.');
     } catch (err) {
-      setActionError(
+      pushError(
         err instanceof Error ? err.message : 'Unable to revoke share link.',
       );
     }
@@ -265,7 +321,7 @@ export const SharingPage: React.FC = () => {
         </p>
       </div>
 
-      {actionError && (
+      {!hasHost && actionError && (
         <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-600 dark:text-red-400">
           <span>{actionError}</span>
           <button
@@ -277,7 +333,7 @@ export const SharingPage: React.FC = () => {
           </button>
         </div>
       )}
-      {actionSuccess && (
+      {!hasHost && actionSuccess && (
         <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-300">
           <span>{actionSuccess}</span>
           <button
@@ -453,7 +509,7 @@ export const SharingPage: React.FC = () => {
                     Expiring Share Links
                   </h2>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Share selected portfolio items privately with recruiters.
+                    Share only the specific projects, documents, credentials, or skills you select.
                   </p>
                 </div>
                 <PillButton variant="secondary" size="sm" onClick={() => setShowLinkModal(true)}>
@@ -462,61 +518,143 @@ export const SharingPage: React.FC = () => {
                 </PillButton>
               </div>
 
+              {recentlyCreatedLink && isShareUrlUsable(recentlyCreatedLink.url) && (
+                <div className="mt-4 rounded-xl border border-[var(--border-accent)] bg-[var(--accent)]/10 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)]">
+                      Private link ready · {recentlyCreatedLink.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRecentlyCreatedLink(null)}
+                      className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] p-2.5">
+                    <Link2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text-primary)]">
+                      {resolveShareUrl(recentlyCreatedLink.url)}
+                    </span>
+                    <PillButton
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void handleCopyShareLink(recentlyCreatedLink)}
+                    >
+                      {copiedLinkId === recentlyCreatedLink.id ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedLinkId === recentlyCreatedLink.id ? 'Copied' : 'Copy Link'}
+                    </PillButton>
+                    <a
+                      href={resolveShareUrl(recentlyCreatedLink.url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--btn-primary-bg)] px-3 text-xs font-medium text-[var(--btn-primary-text)] transition-colors hover:bg-[var(--btn-primary-hover)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Open Link
+                    </a>
+                  </div>
+                </div>
+              )}
+
               {links.length === 0 ? (
                 <p className="mt-4 text-xs text-[var(--text-secondary)]">
                   No private sharing links created yet.
                 </p>
               ) : (
                 <div className="mt-4 space-y-2.5">
-                  {links.map((link) => (
-                    <div
-                      key={link.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-[var(--text-primary)]">
-                            {link.label}
-                          </span>
-                          <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
-                            {link.status}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
-                          {link.access_count} views · Expires{' '}
-                          {new Date(link.expires_at).toLocaleDateString()}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(link.url);
-                            setCopiedLinkId(link.id);
-                            window.setTimeout(() => setCopiedLinkId(null), 1500);
-                          }}
-                          className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
-                          title="Copy link"
-                        >
-                          {copiedLinkId === link.id ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
+                  {links.map((link) => {
+                    const usable = link.status === 'active' && isShareUrlUsable(link.url);
+                    const resolvedUrl = usable ? resolveShareUrl(link.url) : '';
+                    const itemSummary = summarizeShareItems(link.items);
+
+                    return (
+                      <div
+                        key={link.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-[var(--text-primary)]">
+                              {link.label}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                                link.status === 'active'
+                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              {link.status}
+                            </span>
+                          </div>
+                          {itemSummary.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {itemSummary.map((summary) => (
+                                <span
+                                  key={summary}
+                                  className="rounded-md bg-[var(--bg-secondary)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
+                                >
+                                  {summary}
+                                </span>
+                              ))}
+                            </div>
                           )}
-                        </button>
-                        {link.status === 'active' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleRevokeLink(link.id)}
-                            className="rounded p-1.5 text-red-600 hover:bg-red-500/10"
-                            title="Revoke link"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                          <p className="mt-1 font-mono text-[11px] text-[var(--text-secondary)]">
+                            {link.access_count} views · Expires{' '}
+                            {new Date(link.expires_at).toLocaleDateString()}
+                            {link.status === 'active' && !usable
+                              ? ' · Legacy link (create a new link to copy or open)'
+                              : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {usable && (
+                            <>
+                              <a
+                                href={resolvedUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-secondary)]"
+                                title="Open shared bundle"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                Open
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyShareLink(link)}
+                                className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+                                title="Copy link"
+                              >
+                                {copiedLinkId === link.id ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </>
+                          )}
+                          {link.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRevokeLink(link.id)}
+                              className="rounded p-1.5 text-red-600 hover:bg-red-500/10"
+                              title="Revoke link"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -843,76 +981,11 @@ export const SharingPage: React.FC = () => {
         </div>
       )}
 
-      {showLinkModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form
-            onSubmit={handleCreateLink}
-            className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-6 shadow-xl"
-          >
-            <h2 className="font-serif text-2xl text-[var(--text-primary)]">
-              Create Private Share Link
-            </h2>
-            <div className="mt-4">
-              <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-                Label
-              </label>
-              <input
-                type="text"
-                required
-                value={linkLabel}
-                onChange={(e) => setLinkLabel(e.target.value)}
-                placeholder="e.g., Acme Corp Engineering Review"
-                className="mt-1.5 h-10 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
-              />
-            </div>
-            <div className="mt-4">
-              <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-                Expires In
-              </label>
-              <select
-                value={linkDays}
-                onChange={(e) => setLinkDays(Number(e.target.value))}
-                className="mt-1.5 h-10 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-sm text-[var(--text-primary)]"
-              >
-                <option value={1}>24 hours</option>
-                <option value={7}>7 days</option>
-                <option value={30}>30 days</option>
-              </select>
-            </div>
-            {projects.length > 0 && (
-              <div className="mt-4">
-                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-                  Include Projects
-                </label>
-                <div className="mt-2 max-h-36 space-y-1.5 overflow-y-auto">
-                  {projects.map((p) => (
-                    <label key={p.id} className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-                      <input
-                        type="checkbox"
-                        checked={selectedProjectIds.includes(p.id)}
-                        onChange={(e) =>
-                          setSelectedProjectIds((prev) =>
-                            e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id),
-                          )
-                        }
-                      />
-                      <span>{p.title}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="mt-6 flex justify-end gap-2">
-              <PillButton type="button" variant="ghost" onClick={() => setShowLinkModal(false)}>
-                Cancel
-              </PillButton>
-              <PillButton type="submit" variant="primary" disabled={creatingLink}>
-                {creatingLink ? 'Creating...' : 'Create Link'}
-              </PillButton>
-            </div>
-          </form>
-        </div>
-      )}
+      <CreateShareLinkModal
+        isOpen={showLinkModal}
+        onClose={() => setShowLinkModal(false)}
+        onCreated={handleLinkCreated}
+      />
     </div>
   );
 };

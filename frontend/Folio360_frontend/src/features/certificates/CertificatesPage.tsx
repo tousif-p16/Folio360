@@ -21,6 +21,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/design/components/Editor
 import { PillButton } from '@/design/components/PillButton';
 import { UnderlineTabs, type UnderlineTabItem } from '@/design/components/UnderlineTabs';
 import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
 import { DocumentStatusBadge } from '@/features/documents/DocumentStatusBadge';
 import {
@@ -84,13 +85,28 @@ export const CertificatesPage: React.FC = () => {
   const aiSortNotification = useAiSortNotification();
   const notifBatchVersion = aiSortNotification?.batchVersion ?? 0;
 
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
-  const [actionBanner, setActionBanner] = useState<{
+  const [actionBanner, setActionBannerState] = useState<{
     tone: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const setActionBanner = useCallback(
+    (next: { tone: 'success' | 'error'; message: string } | null) => {
+      if (hasHost) {
+        if (next) {
+          if (next.tone === 'success') notifySuccess(next.message, 'Certificates');
+          else notifyError(next.message, 'Certificates');
+        }
+      } else {
+        setActionBannerState(next);
+      }
+    },
+    [hasHost, notifyError, notifySuccess],
+  );
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -392,10 +408,7 @@ export const CertificatesPage: React.FC = () => {
       {/* Header */}
       <header className="flex flex-col gap-5 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            MODULE 08 — CERTIFICATES
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
+          <h1 className="font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
             Certificates
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -450,7 +463,7 @@ export const CertificatesPage: React.FC = () => {
       </div>
 
       {/* Action Banner */}
-      {actionBanner && (
+      {!hasHost && actionBanner && (
         <div
           role={actionBanner.tone === 'error' ? 'alert' : 'status'}
           className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${

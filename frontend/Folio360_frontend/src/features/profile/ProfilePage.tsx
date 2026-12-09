@@ -32,6 +32,7 @@ import { PillButton } from '@/design/components/PillButton';
 import { StrandCanvas } from '@/design/strands/StrandCanvas';
 import { validateFullName, validateUsername } from '@/features/auth/validation';
 import { CategoryDocumentsSection } from '@/features/documents/CategoryDocumentsSection';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import type { WorkspaceOutletContext } from '@/layouts/WorkspaceLayout';
 import {
   achievementsService,
@@ -104,6 +105,7 @@ function formatShortDate(iso?: string | null): string | null {
 
 export const ProfilePage: React.FC = () => {
   const { user, refreshUser } = useAuth();
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
   const workspaceCtx = useOutletContext<WorkspaceOutletContext | null>();
   const refetchDashboard = workspaceCtx?.refetchDashboard;
 
@@ -111,8 +113,30 @@ export const ProfilePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiClientError | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [saveError, setSaveErrorState] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccessState] = useState<string | null>(null);
+
+  const setSaveError = useCallback(
+    (msg: string | null) => {
+      if (hasHost) {
+        if (msg) notifyError(msg, 'Profile');
+      } else {
+        setSaveErrorState(msg);
+      }
+    },
+    [hasHost, notifyError],
+  );
+
+  const setSaveSuccess = useCallback(
+    (msg: string | null) => {
+      if (hasHost) {
+        if (msg) notifySuccess(msg, 'Profile');
+      } else {
+        setSaveSuccessState(msg);
+      }
+    },
+    [hasHost, notifySuccess],
+  );
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [visibility, setVisibility] = useState<PublicSettings | null>(null);
@@ -607,7 +631,7 @@ export const ProfilePage: React.FC = () => {
       </div>
 
       {/* Save Feedback */}
-      {saveError && (
+      {!hasHost && saveError && (
         <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-600 dark:text-red-400">
           <span>{saveError}</span>
           <button
@@ -619,7 +643,7 @@ export const ProfilePage: React.FC = () => {
           </button>
         </div>
       )}
-      {saveSuccess && (
+      {!hasHost && saveSuccess && (
         <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-300">
           <span>{saveSuccess}</span>
           <button

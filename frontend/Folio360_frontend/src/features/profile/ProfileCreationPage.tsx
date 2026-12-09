@@ -345,7 +345,7 @@ export const ProfileCreationPage: React.FC = () => {
             {/* Editorial Intro */}
             <header className="border-b border-[var(--border-subtle)] pb-6">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)]">
-                STEP 01 — CREATE YOUR PROFILE
+                CREATE YOUR PROFILE
               </p>
               <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
                 Set up your Folio360 identity.

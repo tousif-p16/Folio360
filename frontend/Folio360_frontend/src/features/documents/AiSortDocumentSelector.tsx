@@ -10,7 +10,11 @@ import {
 } from 'lucide-react';
 import { EmptyState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
-import { DocumentStatusBadge } from '@/features/documents/DocumentStatusBadge';
+import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
+import {
+  DocumentStatusBadge,
+  isDocumentReady,
+} from '@/features/documents/DocumentStatusBadge';
 import {
   formatDocumentCategory,
   formatFileSize,
@@ -79,23 +83,18 @@ export const AiSortDocumentSelector: React.FC<AiSortDocumentSelectorProps> = ({
   return (
     <section
       aria-labelledby="ai-sort-selector-heading"
-      className="space-y-4 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-5"
+      className="space-y-3 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-4"
     >
-      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            STEP 1 — SELECT VAULT DOCUMENTS
-          </p>
           <h2
             id="ai-sort-selector-heading"
-            className="mt-1 font-serif text-2xl text-[var(--text-primary)]"
+            className="font-serif text-xl text-[var(--text-primary)]"
           >
-            Choose files to classify
+            Sort existing Vault files
           </h2>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Only scanned <strong>ready</strong> PDF, JPEG, and PNG documents are eligible. Server batch
-            size defaults to {AI_SORT_DEFAULT_BATCH_LIMIT} files per job (schema max{' '}
-            {AI_SORT_SCHEMA_MAX_BATCH}).
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            Pick up to {AI_SORT_DEFAULT_BATCH_LIMIT} ready files from your Document Vault.
           </p>
         </div>
 
@@ -175,10 +174,10 @@ export const AiSortDocumentSelector: React.FC<AiSortDocumentSelectorProps> = ({
 
       {/* Reclassification Opt-In Control */}
       <label
-        className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs transition-colors ${
+        className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
           reclassifyPrompted
             ? 'border-amber-500/50 bg-amber-500/10 text-[var(--text-primary)]'
-            : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 text-[var(--text-secondary)]'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/35 text-[var(--text-secondary)]'
         }`}
       >
         <input
@@ -186,17 +185,10 @@ export const AiSortDocumentSelector: React.FC<AiSortDocumentSelectorProps> = ({
           checked={allowReclassify}
           onChange={(e) => onAllowReclassifyChange(e.target.checked)}
           disabled={submittingJob}
-          className="mt-0.5"
         />
-        <div>
-          <p className="font-medium text-[var(--text-primary)]">
-            Allow reclassification of already-confirmed documents
-          </p>
-          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-            Protected by default so confirmed Vault categories are never silently re-queued. Your
-            confirmed category stays preserved until you explicitly confirm a replacement.
-          </p>
-        </div>
+        <span className="font-medium text-[var(--text-primary)]">
+          Allow reclassification of already-confirmed documents
+        </span>
       </label>
 
       {exceedsDefaultLimit && (
@@ -234,26 +226,29 @@ export const AiSortDocumentSelector: React.FC<AiSortDocumentSelectorProps> = ({
           }
         />
       ) : (
-        <div className="space-y-2.5">
-          {documents.map((doc) => {
-            const elig = getAiSortEligibility(doc);
-            const inActiveJob = activeJobDocIds.has(doc.id);
-            const result = resultsByDocId[doc.id];
-            const isConfirmed = Boolean(result?.confirmed_at);
-            const blockedByConfirmation = isConfirmed && !allowReclassify;
-            const disabled = !elig.eligible || inActiveJob || blockedByConfirmation || submittingJob;
-            const checked = selectedSet.has(doc.id);
+        <div className="space-y-3">
+          <div className="grid max-h-[420px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+            {documents.map((doc) => {
+              const elig = getAiSortEligibility(doc);
+              const inActiveJob = activeJobDocIds.has(doc.id);
+              const result = resultsByDocId[doc.id];
+              const isConfirmed = Boolean(result?.confirmed_at);
+              const blockedByConfirmation = isConfirmed && !allowReclassify;
+              const disabled = !elig.eligible || inActiveJob || blockedByConfirmation || submittingJob;
+              const checked = selectedSet.has(doc.id);
 
-            return (
-              <div
-                key={doc.id}
-                className={`flex flex-col gap-3 rounded-lg border p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
-                  checked
-                    ? 'border-[var(--border-accent)] bg-[var(--bg-secondary)]/70'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-main)]'
-                } ${!elig.eligible || inActiveJob ? 'opacity-75' : ''}`}
-              >
-                <div className="flex min-w-0 items-start gap-3">
+              const baseFilename = doc.original_filename.replace(/\.[^.]+$/, '');
+              const showFilename = baseFilename.toLowerCase() !== doc.title.trim().toLowerCase();
+
+              return (
+                <div
+                  key={doc.id}
+                  className={`flex items-start gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                    checked
+                      ? 'border-[var(--border-accent)] bg-[var(--bg-secondary)]/70'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-main)]'
+                  } ${!elig.eligible || inActiveJob ? 'opacity-75' : ''}`}
+                >
                   <input
                     type="checkbox"
                     id={`ai-sort-doc-${doc.id}`}
@@ -261,35 +256,49 @@ export const AiSortDocumentSelector: React.FC<AiSortDocumentSelectorProps> = ({
                     checked={checked}
                     disabled={disabled}
                     onChange={() => onToggleSelect(doc.id)}
-                    className="mt-1"
+                    className="mt-1 shrink-0"
                   />
+                  {isDocumentReady(doc) ? (
+                    <DocumentThumbnail doc={doc} size="sm" />
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)]"
+                    >
+                      <FileText className="h-4 w-4 text-[var(--text-secondary)]" />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <label
                       htmlFor={`ai-sort-doc-${doc.id}`}
-                      className={`flex items-center gap-2 text-sm font-medium text-[var(--text-primary)] ${
+                      className={`block truncate text-sm font-medium text-[var(--text-primary)] ${
                         disabled ? 'cursor-not-allowed' : 'cursor-pointer'
                       }`}
                     >
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
-                      <span className="truncate">{doc.title}</span>
+                      {doc.title}
                     </label>
+
                     <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
-                      {doc.original_filename} · {formatFileSize(doc.size_bytes)}
+                      {showFilename
+                        ? `${doc.original_filename} · ${formatFileSize(doc.size_bytes)}`
+                        : formatFileSize(doc.size_bytes)}
                     </p>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <DocumentStatusBadge status={doc.processing_status} />
-                      <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                        Vault: {formatDocumentCategory(doc.category)}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {doc.processing_status !== 'ready' && (
+                        <DocumentStatusBadge status={doc.processing_status} />
+                      )}
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                        {formatDocumentCategory(doc.category)}
                       </span>
                       {inActiveJob && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-amber-800 dark:text-amber-200">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-amber-800 dark:text-amber-200">
                           <Loader2 className="h-2.5 w-2.5 animate-spin" />
                           In active job
                         </span>
                       )}
                       {isConfirmed && result && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-accent)] bg-[var(--bg-secondary)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-accent)] bg-[var(--bg-secondary)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
                           {allowReclassify ? (
                             <CheckCircle2 className="h-3 w-3 text-[var(--accent)]" />
                           ) : (
@@ -301,24 +310,23 @@ export const AiSortDocumentSelector: React.FC<AiSortDocumentSelectorProps> = ({
                     </div>
 
                     {!elig.eligible && elig.reason && (
-                      <p className="mt-1.5 text-[11px] text-[var(--danger-text)]">
-                        Ineligible: {elig.reason}
+                      <p className="mt-1 text-[11px] text-[var(--danger-text)]">
+                        {elig.reason}
                       </p>
                     )}
                     {elig.eligible && blockedByConfirmation && (
-                      <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
-                        Locked from accidental re-sort. Check &ldquo;Allow reclassification&rdquo; above to
-                        include it.
+                      <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                        Already confirmed — enable reclassification above to re-sort.
                       </p>
                     )}
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
 
           {hasMoreDocuments && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
               <p className="font-mono text-[11px] text-[var(--text-secondary)]">
                 Showing {documents.length} of {totalDocuments} documents
               </p>

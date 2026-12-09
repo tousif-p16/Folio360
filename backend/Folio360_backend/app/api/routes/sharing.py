@@ -1,5 +1,6 @@
 """Sharing & QR and Portfolio Analytics routes under /api/v1/sharing/*."""
 
+from typing import Literal
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -21,6 +22,7 @@ from app.schemas.sharing import (
     ShareLinkStatus,
     ShareLinkUpdateRequest,
     SharedBundleResponse,
+    SharedDocumentUrlResponse,
 )
 from app.services import sharing_service
 
@@ -173,6 +175,35 @@ def access_shared_bundle(
         raw_token=token,
         settings=settings,
     )
+
+
+@router.get(
+    "/access/{token}/documents/{document_id}",
+    response_model=SharedDocumentUrlResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("sharing:access-doc", limit=120, window_seconds=900)
+        )
+    ],
+    summary="Generate an expiring signed URL for a document explicitly included in a shared bundle",
+)
+def get_shared_document_url(
+    token: str,
+    document_id: uuid.UUID,
+    disposition: Literal["inline", "attachment"] = Query(default="inline"),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_current_settings),
+) -> SharedDocumentUrlResponse:
+    """Return a short-lived signed URL for a document inside an active share bundle."""
+    url, expires_at = sharing_service.get_shared_document_url(
+        db,
+        raw_token=token,
+        document_id=document_id,
+        disposition=disposition,
+        settings=settings,
+    )
+    return SharedDocumentUrlResponse(url=url, expires_at=expires_at)
 
 
 @router.get(

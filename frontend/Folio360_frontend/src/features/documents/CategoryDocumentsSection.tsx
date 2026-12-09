@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PillButton } from '@/design/components/PillButton';
+import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
 import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
 import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
 import {
@@ -232,10 +233,21 @@ export const CategoryDocumentsSection: React.FC<CategoryDocumentsSectionProps> =
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)]">
-                        <FileText className="h-4 w-4 text-[var(--text-secondary)]" />
-                      </div>
+                    <div className="flex min-w-0 items-start gap-3">
+                      {ready ? (
+                        <DocumentThumbnail
+                          doc={doc}
+                          size="sm"
+                          onPreviewClick={() => void handleOpenSignedUrl(doc, 'preview')}
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)]"
+                        >
+                          <FileText className="h-4 w-4 text-[var(--text-secondary)]" />
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <h3 className="truncate font-serif text-base text-[var(--text-primary)]">
                           {doc.title}

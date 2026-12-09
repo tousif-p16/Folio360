@@ -316,6 +316,49 @@ def get_my_document_preview_url(
         url=url,
         expires_at=expires_at,
         mime_type=doc.mime_type,  # type: ignore[arg-type]
+        content_url=f"{settings.API_V1_PREFIX}/documents/{doc.id}/preview-content",
+    )
+
+
+@router.get(
+    "/{document_id}/preview-content",
+    status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency(
+                "documents:preview-content",
+                limit=240,
+                window_seconds=900,
+            )
+        )
+    ],
+    summary="Stream inline preview bytes for an owned ready document",
+)
+def stream_my_document_preview_content(
+    document_id: uuid.UUID,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_current_settings),
+) -> Response:
+    """Serve owned document bytes directly over same-origin API with Bearer auth."""
+    doc, content = document_service.get_document_preview_content(
+        db,
+        user_id=current_user.id,
+        document_id=document_id,
+        settings=settings,
+    )
+    return Response(
+        content=content,
+        media_type=doc.mime_type,
+        headers={
+            "Content-Disposition": safe_content_disposition(
+                "inline",
+                doc.original_filename,
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "private, no-store",
+        },
     )
 
 

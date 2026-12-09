@@ -12,6 +12,9 @@ ShareItemType = Literal[
     "project",
     "experience",
     "achievement",
+    "skill",
+    "document",
+    "resume",
 ]
 ShareLinkStatus = Literal["active", "expired", "revoked"]
 PortfolioViewSource = Literal["public", "qr", "share_link"]
@@ -40,7 +43,7 @@ class ShareLinkCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1, max_length=120)
-    items: list[ShareItemInput] = Field(default_factory=list, max_length=50)
+    items: list[ShareItemInput] = Field(default_factory=list, max_length=200)
     expires_at: datetime
     allow_download: bool = False
 
@@ -59,7 +62,7 @@ class ShareLinkUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str | None = Field(default=None, min_length=1, max_length=120)
-    items: list[ShareItemInput] | None = Field(default=None, max_length=50)
+    items: list[ShareItemInput] | None = Field(default=None, max_length=200)
     expires_at: datetime | None = None
     allow_download: bool | None = None
 
@@ -118,7 +121,15 @@ class SharedBundleItem(BaseModel):
     """Single item returned inside an accessed private share bundle."""
 
     type: ShareItemType
+    id: uuid.UUID | None = None
     data: dict[str, Any]
+
+
+class SharedDocumentUrlResponse(BaseModel):
+    """Signed document access URL scoped to a shared bundle."""
+
+    url: str
+    expires_at: datetime
 
 
 class SharedBundleResponse(BaseModel):

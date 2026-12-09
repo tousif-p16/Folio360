@@ -751,7 +751,7 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
         assert edu_fks[0]["referred_table"] == "users"
         assert edu_fks[0]["options"].get("ondelete") == "CASCADE"
 
-        # Verify documents schema (Phase 2 Stage 4 + Stage 5 + Dual-Cloud 0025)
+        # Verify documents schema (Phase 2 Stage 4 + Stage 5 + Dual-Cloud 0025 + Destination 0028)
         doc_cols = {col["name"]: col for col in head_inspector.get_columns("documents")}
         assert set(doc_cols.keys()) == {
             "id",
@@ -759,6 +759,7 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "title",
             "original_filename",
             "category",
+            "upload_destination",
             "mime_type",
             "size_bytes",
             "page_count",
@@ -795,6 +796,7 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "ck_documents_title_valid",
             "ck_documents_original_filename_valid",
             "ck_documents_category_valid",
+            "ck_documents_upload_destination_valid",
             "ck_documents_mime_type_valid",
             "ck_documents_size_bytes_positive",
             "ck_documents_page_count_positive",

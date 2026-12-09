@@ -26,7 +26,9 @@ import {
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
+import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
 import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import {
   DocumentStatusBadge,
   formatDocumentFailureReason,
@@ -103,10 +105,25 @@ export const EducationPage: React.FC = () => {
     };
   }, [openDocMenuId]);
 
-  const [actionBanner, setActionBanner] = useState<{
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
+  const [actionBanner, setActionBannerState] = useState<{
     tone: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const setActionBanner = useCallback(
+    (next: { tone: 'success' | 'error'; message: string } | null) => {
+      if (hasHost) {
+        if (next) {
+          if (next.tone === 'success') notifySuccess(next.message, 'Education');
+          else notifyError(next.message, 'Education');
+        }
+      } else {
+        setActionBannerState(next);
+      }
+    },
+    [hasHost, notifyError, notifySuccess],
+  );
 
   const loadDocumentsOnly = useCallback(async () => {
     setDocsError(null);
@@ -407,10 +424,7 @@ export const EducationPage: React.FC = () => {
       {/* Editorial Header */}
       <header className="flex flex-col gap-5 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            MODULE 03 — EDUCATION &amp; ACADEMIC VAULT
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
+          <h1 className="font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
             Education &amp; Academic Journey
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -434,7 +448,7 @@ export const EducationPage: React.FC = () => {
       </header>
 
       {/* Action Feedback Banner */}
-      {actionBanner && (
+      {!hasHost && actionBanner && (
         <div
           role="status"
           className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
@@ -887,17 +901,6 @@ export const EducationPage: React.FC = () => {
               onUploaded={(doc) => {
                 setDocuments((prev) => [doc, ...prev]);
                 setUploadPanelOpen(false);
-                setActionBanner({
-                  tone:
-                    doc.processing_status === 'rejected' ||
-                    doc.processing_status === 'scan_failed'
-                      ? 'error'
-                      : 'success',
-                  message:
-                    doc.processing_status === 'ready'
-                      ? `Uploaded "${doc.title}" to Your Academic Documents.`
-                      : `Uploaded "${doc.title}" (status: ${doc.processing_status}).`,
-                });
               }}
             />
           </div>
@@ -1011,11 +1014,25 @@ export const EducationPage: React.FC = () => {
                         key={doc.id}
                         className="flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4 transition-colors hover:border-[var(--border-medium)]"
                       >
-                        {/* Card Top: Title + Category + Scan Status */}
-                        <div className="flex items-start justify-between gap-3">
+                        {/* Card Top: Thumbnail + Title + Category + Scan Status */}
+                        <div className="flex items-start gap-3.5">
+                          {ready ? (
+                            <DocumentThumbnail
+                              doc={doc}
+                              size="md"
+                              onPreviewClick={() => void handlePreviewDocument(doc)}
+                            />
+                          ) : (
+                            <div
+                              aria-hidden="true"
+                              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)]"
+                            >
+                              <FileText className="h-5 w-5 text-[var(--text-secondary)]" />
+                            </div>
+                          )}
+
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <FileText className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
                               <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                                 {doc.title}
                               </h3>
@@ -1025,7 +1042,7 @@ export const EducationPage: React.FC = () => {
                               <DocumentStatusBadge status={doc.processing_status} />
                             </div>
 
-                            <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+                            <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-[var(--text-secondary)]">
                               {notesText}
                             </p>
 

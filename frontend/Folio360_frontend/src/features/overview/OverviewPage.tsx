@@ -18,6 +18,8 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { StrandCanvas } from '@/design/strands/StrandCanvas';
+import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
+import { isDocumentReady } from '@/features/documents/DocumentStatusBadge';
 import {
   formatDocumentCategory,
   formatFileSize,
@@ -385,20 +387,35 @@ export const OverviewPage: React.FC = () => {
             </p>
           ) : (
             <ul className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-              {recentDocs.map((doc) => (
-                <li
-                  key={doc.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2.5 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-[var(--text-primary)]">{doc.title}</p>
-                    <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--text-secondary)]">
-                      {formatDocumentCategory(doc.category)} · {formatFileSize(doc.size_bytes)}
-                    </p>
-                  </div>
-                  <FileText className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
-                </li>
-              ))}
+              {recentDocs.map((doc) => {
+                const ready = isDocumentReady(doc);
+                return (
+                  <li
+                    key={doc.id}
+                    className="flex items-center gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-2.5 text-xs"
+                  >
+                    {ready ? (
+                      <DocumentThumbnail doc={doc} size="sm" />
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)]"
+                      >
+                        <FileText className="h-4 w-4 text-[var(--text-secondary)]" />
+                      </div>
+                    )}
+                    <Link
+                      to="/workspace/documents"
+                      className="min-w-0 flex-1 hover:underline"
+                    >
+                      <p className="truncate font-medium text-[var(--text-primary)]">{doc.title}</p>
+                      <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--text-secondary)]">
+                        {formatDocumentCategory(doc.category)} · {formatFileSize(doc.size_bytes)}
+                      </p>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

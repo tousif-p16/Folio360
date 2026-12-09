@@ -18,6 +18,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/design/components/Editor
 import { PillButton } from '@/design/components/PillButton';
 import { StrandCanvas } from '@/design/strands/StrandCanvas';
 import { CategoryDocumentsSection } from '@/features/documents/CategoryDocumentsSection';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import { githubService, projectsService } from '@/services/api';
 import { API_CONFIG } from '@/services/config';
 import type { ApiClientError } from '@/services/http';
@@ -59,10 +60,25 @@ export const ProjectsPage: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const [actionBanner, setActionBanner] = useState<{
+  const { hasHost, notifySuccess, notifyError } = useNotifications();
+  const [actionBanner, setActionBannerState] = useState<{
     tone: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const setActionBanner = useCallback(
+    (next: { tone: 'success' | 'error'; message: string } | null) => {
+      if (hasHost) {
+        if (next) {
+          if (next.tone === 'success') notifySuccess(next.message, 'Projects');
+          else notifyError(next.message, 'Projects');
+        }
+      } else {
+        setActionBannerState(next);
+      }
+    },
+    [hasHost, notifyError, notifySuccess],
+  );
 
   const loadPortfolio = useCallback(async () => {
     setLoading(true);
@@ -315,10 +331,7 @@ export const ProjectsPage: React.FC = () => {
       {/* Portfolio Header */}
       <header className="flex flex-col gap-5 border-b border-[var(--border-subtle)] pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            MODULE 05 &amp; 06 — PROJECTS PORTFOLIO
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
+          <h1 className="font-serif text-3xl text-[var(--text-primary)] sm:text-4xl">
             My Work
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -374,7 +387,7 @@ export const ProjectsPage: React.FC = () => {
       </header>
 
       {/* Action Feedback Banner */}
-      {actionBanner && (
+      {!hasHost && actionBanner && (
         <div
           role="status"
           className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${

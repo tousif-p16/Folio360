@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -277,7 +278,9 @@ class Settings(BaseSettings):
     # Phase 2 Stage 4: Document Vault & Storage Configuration
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
     ALLOW_LOCAL_STORAGE_IN_STAGING: bool = False
-    DOCUMENT_LOCAL_STORAGE_DIR: str = "/tmp/folio360_documents"
+    DOCUMENT_LOCAL_STORAGE_DIR: str = Field(
+        default_factory=lambda: str(Path(tempfile.gettempdir()) / "folio360_documents")
+    )
     DOCUMENT_MAX_SIZE_BYTES: int = Field(
         default=10 * 1024 * 1024,
         ge=1024,

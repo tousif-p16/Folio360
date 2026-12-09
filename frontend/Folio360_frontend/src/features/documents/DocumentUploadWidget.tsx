@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileUp, Loader2, Sparkles } from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
 import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
+import { useNotifications } from '@/features/notifications/NotificationContext';
 import { aiSortService, documentsService } from '@/services/api';
 import { ApiClientError } from '@/services/http';
 import type {
@@ -108,6 +109,11 @@ interface DocumentUploadWidgetProps {
   showEducationToggle?: boolean;
   showAiSortOption?: boolean;
   onAiSortBatchStarted?: () => void;
+  bodyClassName?: string;
+  renderFooter?: (controls: {
+    aiSortControl: React.ReactNode;
+    uploadButton: React.ReactNode;
+  }) => React.ReactNode;
 }
 
 export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
@@ -121,10 +127,13 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
   showEducationToggle = false,
   showAiSortOption = false,
   onAiSortBatchStarted,
+  bodyClassName = '',
+  renderFooter,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const aiSortMultiInputRef = useRef<HTMLInputElement | null>(null);
   const aiSortNotification = useAiSortNotification();
+  const { hasHost, notifySuccess, notifyError, notifyInfo } = useNotifications();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [uploadDestination, setUploadDestination] =
@@ -132,8 +141,27 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
   const [notes, setNotes] = useState('');
   const [showInEducation, setShowInEducation] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [error, setErrorState] = useState<string | null>(null);
+  const [successMsg, setSuccessMsgState] = useState<string | null>(null);
+
+  const setError = (msg: string | null) => {
+    if (hasHost) {
+      if (msg) notifyError(msg, 'Document Upload');
+    } else {
+      setErrorState(msg);
+    }
+  };
+
+  const setSuccessMsg = (msg: string | null) => {
+    if (hasHost) {
+      if (msg) {
+        if (msg.includes('in progress')) notifyInfo(msg, 'Document Upload');
+        else notifySuccess(msg, 'Document Upload');
+      }
+    } else {
+      setSuccessMsgState(msg);
+    }
+  };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null;
@@ -277,8 +305,54 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
     })();
   };
 
-  return (
-    <div className="space-y-3">
+  const aiSortControl = showAiSortOption ? (
+    <>
+      <input
+        ref={aiSortMultiInputRef}
+        type="file"
+        multiple
+        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+        aria-label="Mass select documents for AI Sort"
+        disabled={uploading || Boolean(aiSortNotification?.isBatchBusy)}
+        onChange={handleAiSortMultiSelect}
+        className="sr-only"
+      />
+      <PillButton
+        variant="secondary"
+        size="sm"
+        title="Select multiple files to upload and sort with AI"
+        disabled={uploading || Boolean(aiSortNotification?.isBatchBusy)}
+        onClick={() => aiSortMultiInputRef.current?.click()}
+      >
+        <Sparkles className="h-3.5 w-3.5" />
+        AI Sort
+      </PillButton>
+    </>
+  ) : null;
+
+  const uploadButton = (
+    <PillButton
+      variant="primary"
+      size="sm"
+      disabled={!selectedFile || uploading}
+      onClick={() => void handleUpload()}
+    >
+      {uploading ? (
+        <>
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Uploading &amp; validating…
+        </>
+      ) : (
+        <>
+          <FileUp className="h-3.5 w-3.5" />
+          {submitLabel}
+        </>
+      )}
+    </PillButton>
+  );
+
+  const formContent = (
+    <div className={`space-y-3 ${bodyClassName}`}>
       <div
         className={`grid items-end gap-3 ${
           compact ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'
@@ -382,49 +456,12 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
             ? `Selected: ${selectedFile.name} (${formatFileSize(selectedFile.size)})`
             : 'Accepted: PDF, JPEG, or PNG (max 10 MB).'}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {showAiSortOption && (
-            <>
-              <input
-                ref={aiSortMultiInputRef}
-                type="file"
-                multiple
-                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                aria-label="Mass select documents for AI Sort"
-                disabled={uploading || Boolean(aiSortNotification?.isBatchBusy)}
-                onChange={handleAiSortMultiSelect}
-                className="sr-only"
-              />
-              <PillButton
-                variant="secondary"
-                size="sm"
-                disabled={uploading || Boolean(aiSortNotification?.isBatchBusy)}
-                onClick={() => aiSortMultiInputRef.current?.click()}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                AI Sort
-              </PillButton>
-            </>
-          )}
-          <PillButton
-            variant="primary"
-            size="sm"
-            disabled={!selectedFile || uploading}
-            onClick={() => void handleUpload()}
-          >
-            {uploading ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Uploading &amp; validating…
-              </>
-            ) : (
-              <>
-                <FileUp className="h-3.5 w-3.5" />
-                {submitLabel}
-              </>
-            )}
-          </PillButton>
-        </div>
+        {!renderFooter && (
+          <div className="flex flex-wrap items-center gap-2">
+            {aiSortControl}
+            {uploadButton}
+          </div>
+        )}
       </div>
 
       {error && (
@@ -447,4 +484,15 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
       )}
     </div>
   );
+
+  if (renderFooter) {
+    return (
+      <>
+        {formContent}
+        {renderFooter({ aiSortControl, uploadButton })}
+      </>
+    );
+  }
+
+  return formContent;
 };
