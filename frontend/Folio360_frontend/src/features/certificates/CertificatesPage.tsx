@@ -26,6 +26,7 @@ import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal'
 import { DocumentStatusBadge } from '@/features/documents/DocumentStatusBadge';
 import {
   DOCUMENT_CATEGORY_OPTIONS,
+  DocumentVisibilityPill,
   formatDocumentCategory,
 } from '@/features/documents/DocumentUploadWidget';
 import { achievementsService, certificatesService, documentsService } from '@/services/api';
@@ -163,10 +164,12 @@ export const CertificatesPage: React.FC = () => {
 
   const filteredCertDocs = useMemo(() => {
     if (activeTab === 'achievements') return [];
-    if (visibilityFilter === 'public') return [];
     if (categoryFilter !== 'all') return [];
     const q = searchQuery.trim().toLowerCase();
     const list = unlinkedCertDocs.filter((doc) => {
+      if (visibilityFilter !== 'all' && (doc.visibility ?? 'private') !== visibilityFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         doc.title.toLowerCase().includes(q) ||
@@ -844,7 +847,31 @@ export const CertificatesPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <DocumentStatusBadge status={doc.processing_status} />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <DocumentVisibilityPill
+                        visibility={doc.visibility}
+                        onToggle={() => {
+                          const next = doc.visibility === 'public' ? 'private' : 'public';
+                          void documentsService
+                            .update(doc.id, { visibility: next })
+                            .then((updated) => {
+                              setCertDocs((prev) =>
+                                prev.map((item) => (item.id === doc.id ? updated : item)),
+                              );
+                            })
+                            .catch((err) => {
+                              setActionBanner({
+                                tone: 'error',
+                                message:
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to update document visibility.',
+                              });
+                            });
+                        }}
+                      />
+                      <DocumentStatusBadge status={doc.processing_status} />
+                    </div>
                   </div>
 
                   <div className="flex items-start justify-between gap-4">

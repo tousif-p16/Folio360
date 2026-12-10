@@ -300,7 +300,7 @@ def test_certificates_achievements_idor_vault_protection_and_public_profile(
         assert pub_profile.status_code == 200, pub_profile.text
         sections = pub_profile.json()["sections"]
         assert [c["name"] for c in sections["certificates"]] == ["AWS Solutions Architect"]
-        assert "document" not in sections["certificates"][0]
+        assert sections["certificates"][0].get("document") is None
         assert [a["title"] for a in sections["achievements"]] == ["National Hackathon Winner"]
         assert "documents" not in sections["achievements"][0]
 

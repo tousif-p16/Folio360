@@ -20,6 +20,7 @@ import {
 } from '@/features/documents/DocumentStatusBadge';
 import {
   DOCUMENT_CATEGORY_OPTIONS,
+  DocumentVisibilityPill,
   formatDocumentCategory,
   formatFileSize,
   formatUploadDestination,
@@ -149,6 +150,25 @@ export const CategoryDocumentsSection: React.FC<CategoryDocumentsSectionProps> =
     }
   };
 
+  const handleToggleVisibility = async (doc: Document) => {
+    if (busyDocId) return;
+    const nextVisibility = doc.visibility === 'public' ? 'private' : 'public';
+    setBusyDocId(doc.id);
+    setErrorMsg(null);
+    try {
+      const updated = await documentsService.update(doc.id, {
+        visibility: nextVisibility,
+      });
+      setDocuments((prev) => prev.map((item) => (item.id === doc.id ? updated : item)));
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to update document visibility.',
+      );
+    } finally {
+      setBusyDocId(null);
+    }
+  };
+
   const headingId = `${uploadDestination ?? category ?? 'section'}-docs-heading`;
   const sectionLabel = uploadDestination
     ? formatUploadDestination(uploadDestination).toUpperCase()
@@ -257,7 +277,14 @@ export const CategoryDocumentsSection: React.FC<CategoryDocumentsSectionProps> =
                         </p>
                       </div>
                     </div>
-                    <DocumentStatusBadge status={doc.processing_status} />
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <DocumentVisibilityPill
+                        visibility={doc.visibility}
+                        disabled={isBusy}
+                        onToggle={() => void handleToggleVisibility(doc)}
+                      />
+                      <DocumentStatusBadge status={doc.processing_status} />
+                    </div>
                   </div>
 
                   {failureText && (

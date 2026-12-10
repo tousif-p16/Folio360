@@ -18,6 +18,8 @@ export function useApiQuery<T>(
   const [error, setError] = useState<ApiClientError | null>(null);
   const [tick, setTick] = useState(0);
   const mountedRef = useRef(true);
+  const dataRef = useRef<T | null>(null);
+  dataRef.current = data;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -36,7 +38,9 @@ export function useApiQuery<T>(
       return;
     }
     let cancelled = false;
-    setLoading(true);
+    if (dataRef.current === null) {
+      setLoading(true);
+    }
     setError(null);
 
     fetcher()

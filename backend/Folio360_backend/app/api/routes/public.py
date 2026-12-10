@@ -1,6 +1,7 @@
 """Public profile routes under /api/v1/public/* with strict private-record filtering."""
 
 import math
+from typing import Any
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -28,6 +29,7 @@ from app.schemas.public import (
     PublicProfileActivity,
     PublicProfileCard,
     PublicProfileCertificate,
+    PublicProfileDocument,
     PublicProfileEducation,
     PublicProfileExperience,
     PublicProfileExploreResponse,
@@ -40,12 +42,14 @@ from app.schemas.public import (
 )
 from app.services import (
     certificate_service,
+    document_service,
     education_service,
     experience_service,
     profile_service,
     project_service,
     sharing_service,
 )
+from app.services.storage_service import safe_content_disposition
 
 router = APIRouter(prefix="/public", tags=["Public Profiles"])
 
@@ -230,26 +234,11 @@ def explore_public_profiles(
     )
 
 
-@router.get(
-    "/profiles/{slug}",
-    response_model=PublicProfileResponse,
-    status_code=status.HTTP_200_OK,
-    dependencies=[
-        Depends(rate_limit_dependency("public:profile", limit=60, window_seconds=900))
-    ],
-    summary="Get a user's public Folio360 profile (excludes private projects and records)",
-)
-def get_public_profile(
+def _resolve_public_profile_or_404(
+    db: Session,
     slug: str,
-    request: Request,
-    response: Response,
-    src: str | None = Query(default=None, max_length=24),
-    viewer: User | None = Depends(get_optional_current_user),
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_current_settings),
-) -> PublicProfileResponse:
-    """Return publicly visible profile sections for slug, strictly excluding private items."""
-    response.headers["Cache-Control"] = "no-store"
+) -> tuple[UserProfile, dict[str, Any]]:
+    """Fetch an active, completed, publicly-enabled profile or raise 404."""
     cleaned_slug = normalize_slug(slug.lstrip("@"))
     profile = db.execute(
         select(UserProfile)
@@ -273,6 +262,30 @@ def get_public_profile(
             public_message="Public profile not found.",
             error_code="NOT_FOUND",
         )
+    return profile, visibility
+
+
+@router.get(
+    "/profiles/{slug}",
+    response_model=PublicProfileResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(rate_limit_dependency("public:profile", limit=60, window_seconds=900))
+    ],
+    summary="Get a user's public Folio360 profile (excludes private projects and records)",
+)
+def get_public_profile(
+    slug: str,
+    request: Request,
+    response: Response,
+    src: str | None = Query(default=None, max_length=24),
+    viewer: User | None = Depends(get_optional_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_current_settings),
+) -> PublicProfileResponse:
+    """Return publicly visible profile sections for slug, strictly excluding private items."""
+    response.headers["Cache-Control"] = "no-store"
+    profile, visibility = _resolve_public_profile_or_404(db, slug)
 
     sections_cfg = visibility["public_sections"]
     contact_cfg = visibility["public_contact"]
@@ -404,6 +417,24 @@ def get_public_profile(
                 verification_url=cert.verification_url,
                 verification_status=cert.verification_status,
                 featured=cert.featured,
+                document=(
+                    PublicProfileDocument(
+                        id=str(cert.document.id),
+                        title=cert.document.title,
+                        category=cert.document.category,
+                        upload_destination=cert.document.upload_destination,
+                        mime_type=cert.document.mime_type,
+                        size_bytes=cert.document.size_bytes,
+                        uploaded_at=cert.document.created_at.isoformat(),
+                        content_url=f"{settings.API_V1_PREFIX}/public/profiles/{profile.slug}/documents/{cert.document.id}",
+                    )
+                    if cert.document is not None
+                    and not cert.document.is_deleted
+                    and cert.document.processing_status == "ready"
+                    and cert.document.storage_state == "trusted"
+                    and cert.document.visibility == "public"
+                    else None
+                ),
             )
             for cert in certificate_service.list_public_certificates(db, user_id=profile.user_id)
         ]
@@ -522,6 +553,20 @@ def get_public_profile(
         except Exception:
             db.rollback()
 
+    public_documents = [
+        PublicProfileDocument(
+            id=str(doc.id),
+            title=doc.title,
+            category=doc.category,
+            upload_destination=doc.upload_destination,
+            mime_type=doc.mime_type,
+            size_bytes=doc.size_bytes,
+            uploaded_at=doc.created_at.isoformat(),
+            content_url=f"{settings.API_V1_PREFIX}/public/profiles/{profile.slug}/documents/{doc.id}",
+        )
+        for doc in document_service.list_public_documents(db, user_id=profile.user_id)
+    ]
+
     is_owner = bool(viewer is not None and viewer.id == profile.user_id)
 
     return PublicProfileResponse(
@@ -558,5 +603,43 @@ def get_public_profile(
             certificates=public_certificates,
             experience=public_experiences,
             achievements=public_achievements,
+            documents=public_documents,
         ),
+    )
+
+
+@router.get(
+    "/profiles/{slug}/documents/{document_id}",
+    status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(rate_limit_dependency("public:profile-document", limit=120, window_seconds=900))
+    ],
+    summary="Serve an explicitly public document attached to a user's public profile",
+)
+def stream_public_profile_document(
+    slug: str,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_current_settings),
+) -> Response:
+    """Serve document bytes only when profile is public and document visibility is public."""
+    profile, _vis = _resolve_public_profile_or_404(db, slug)
+    doc, content = document_service.get_public_document_content(
+        db,
+        user_id=profile.user_id,
+        document_id=document_id,
+        settings=settings,
+    )
+    return Response(
+        content=content,
+        media_type=doc.mime_type,
+        headers={
+            "Content-Disposition": safe_content_disposition(
+                "inline",
+                doc.original_filename,
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "public, max-age=300",
+        },
     )

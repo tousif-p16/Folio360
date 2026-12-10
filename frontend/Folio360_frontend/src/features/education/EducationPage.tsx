@@ -7,7 +7,6 @@ import {
   ChevronUp,
   ExternalLink,
   Eye,
-  EyeOff,
   FileText,
   Globe,
   GraduationCap,
@@ -37,6 +36,7 @@ import {
 import {
   DOCUMENT_CATEGORY_OPTIONS,
   DocumentUploadWidget,
+  DocumentVisibilityPill,
   formatDocumentCategory,
   formatFileSize,
 } from '@/features/documents/DocumentUploadWidget';
@@ -71,6 +71,7 @@ export const EducationPage: React.FC = () => {
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [togglingRecordId, setTogglingRecordId] = useState<string | null>(null);
 
   const [docSearch, setDocSearch] = useState('');
   const [docCategoryFilter, setDocCategoryFilter] = useState<DocumentCategory | 'all'>('all');
@@ -185,7 +186,10 @@ export const EducationPage: React.FC = () => {
   }, [loadAll]);
 
   const sortedRecords = useMemo(
-    () => (API_CONFIG.useMocks ? sortEducationTimeline(records) : records),
+    () =>
+      [...records].sort((a, b) =>
+        (b.created_at ?? '').localeCompare(a.created_at ?? ''),
+      ),
     [records],
   );
   const currentRecords = useMemo(
@@ -193,10 +197,6 @@ export const EducationPage: React.FC = () => {
     [sortedRecords],
   );
   const primarySummary = currentRecords[0] ?? sortedRecords[0] ?? null;
-  const publicCount = useMemo(
-    () => sortedRecords.filter((item) => item.visibility === 'public').length,
-    [sortedRecords],
-  );
 
   const filteredDocuments = useMemo(() => {
     const q = docSearch.trim().toLowerCase();
@@ -288,6 +288,34 @@ export const EducationPage: React.FC = () => {
     });
   };
 
+  const handleToggleRecordVisibility = async (record: Education) => {
+    const nextVisibility = record.visibility === 'public' ? 'private' : 'public';
+    setTogglingRecordId(record.id);
+    setActionBanner(null);
+    try {
+      const updated = await educationService.update(record.id, {
+        visibility: nextVisibility,
+      });
+      setRecords((prev) =>
+        prev.map((item) => (item.id === record.id ? updated : item)),
+      );
+      setActionBanner({
+        tone: 'success',
+        message: `${record.degree} is now ${nextVisibility === 'public' ? 'Public' : 'Private'}.`,
+      });
+    } catch (err) {
+      setActionBanner({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unable to update education visibility right now.',
+      });
+    } finally {
+      setTogglingRecordId(null);
+    }
+  };
+
   const handleDeleteConfirm = async (record: Education) => {
     if (deletingId) return;
     setDeletingId(record.id);
@@ -313,22 +341,29 @@ export const EducationPage: React.FC = () => {
     }
   };
 
-  const handleSetDocumentDisplay = async (doc: Document, showInEducation: boolean) => {
+  const handleSetDocumentVisibility = async (
+    doc: Document,
+    visibility: 'private' | 'public',
+  ) => {
     setOpenDocMenuId(null);
-    if (togglingDocId || Boolean(doc.show_in_education) === showInEducation) return;
+    if (togglingDocId || (doc.visibility ?? 'private') === visibility) return;
     setTogglingDocId(doc.id);
     try {
       const updated = await documentsService.update(doc.id, {
-        show_in_education: showInEducation,
+        visibility,
       });
       setDocuments((prev) => prev.map((item) => (item.id === doc.id ? updated : item)));
+      setActionBanner({
+        tone: 'success',
+        message: `"${updated.title}" is now ${visibility === 'public' ? 'Public (visible on your public profile)' : 'Private'}.`,
+      });
     } catch (err) {
       setActionBanner({
         tone: 'error',
         message:
           err instanceof Error
             ? err.message
-            : 'Unable to update document display preference.',
+            : 'Unable to update document visibility.',
       });
     } finally {
       setTogglingDocId(null);
@@ -428,8 +463,8 @@ export const EducationPage: React.FC = () => {
             Education &amp; Academic Journey
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
-            Chronicle your schools, pre-university boards, diplomas, and university degrees, attach
-            marksheets, and choose which uploaded documents appear in your Education tab.
+            Chronicle your schools, pre-university boards, diplomas, and university degrees and
+            attach supporting marksheets.
           </p>
         </div>
 
@@ -471,87 +506,6 @@ export const EducationPage: React.FC = () => {
         </div>
       )}
 
-      {/* Current Education Summary — unified elevated surface */}
-      {primarySummary && (
-        <section
-          aria-label="Current education summary"
-          className="rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-6"
-        >
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-                  {currentRecords.length > 0 ? 'Current Education' : 'Latest Qualification'}
-                </span>
-                {primarySummary.is_current ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-accent)] bg-[var(--nav-active-bg)] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-primary)]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-                    Currently Studying
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                    Completed
-                  </span>
-                )}
-              </div>
-
-              <h2 className="mt-2 font-serif text-2xl text-[var(--text-primary)]">
-                {primarySummary.degree}
-                {primarySummary.branch ? ` in ${primarySummary.branch}` : ''}
-              </h2>
-
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-[var(--text-secondary)]">
-                <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
-                  <Building2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  {primarySummary.institution}
-                </span>
-                {primarySummary.university_or_board && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <Landmark className="h-3.5 w-3.5" />
-                    {primarySummary.university_or_board}
-                  </span>
-                )}
-              </div>
-
-              <p className="mt-2 font-mono text-xs text-[var(--text-secondary)]">
-                {getEducationLevelLabel(primarySummary.education_level)} ·{' '}
-                {formatEducationPeriod(primarySummary)}
-                {primarySummary.state || primarySummary.country
-                  ? ` · ${[primarySummary.state, primarySummary.country].filter(Boolean).join(', ')}`
-                  : ''}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 border-t border-[var(--border-subtle)] pt-4 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                  Records
-                </p>
-                <p className="mt-1 font-serif text-2xl text-[var(--text-primary)]">
-                  {sortedRecords.length}
-                </p>
-              </div>
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                  Active
-                </p>
-                <p className="mt-1 font-serif text-2xl text-[var(--text-primary)]">
-                  {currentRecords.length}
-                </p>
-              </div>
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                  Public
-                </p>
-                <p className="mt-1 font-serif text-2xl text-[var(--text-primary)]">
-                  {publicCount}
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
       {/* Empty State or Education History Timeline */}
       {sortedRecords.length === 0 ? (
         <EmptyState
@@ -570,16 +524,24 @@ export const EducationPage: React.FC = () => {
             <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
               Education Timeline ({sortedRecords.length})
             </h2>
-            <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-              Ordered newest &amp; ongoing first
-            </span>
           </div>
 
           <ol className="relative space-y-5 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-px before:bg-[var(--border-medium)]">
-            {sortedRecords.map((record) => {
+            {sortedRecords.map((record, index) => {
               const isExpanded = Boolean(expandedIds[record.id]);
               const isConfirmingDelete = confirmDeleteId === record.id;
               const isDeleting = deletingId === record.id;
+              const isTogglingVisibility = togglingRecordId === record.id;
+              const now = new Date();
+              const currentYear = now.getFullYear();
+              const currentMonth = now.getMonth() + 1;
+              const hasFutureEndDate =
+                record.end_year != null &&
+                (record.end_year > currentYear ||
+                  (record.end_year === currentYear &&
+                    (record.end_month == null || record.end_month >= currentMonth)));
+              const isOngoing = Boolean(record.is_current || hasFutureEndDate);
+              const isLatest = index === 0;
               const period = formatEducationPeriod(record);
               const levelLabel = getEducationLevelLabel(record.education_level);
               const locationLabel = [record.state, record.country].filter(Boolean).join(', ');
@@ -590,10 +552,13 @@ export const EducationPage: React.FC = () => {
                   {/* Timeline Node */}
                   <span
                     aria-hidden="true"
-                    className={`absolute left-[9px] top-6 h-3.5 w-3.5 rounded-full border-2 ${
-                      record.is_current
-                        ? 'border-[var(--accent)] bg-[var(--accent)]'
-                        : 'border-[var(--border-medium)] bg-[var(--bg-main)]'
+                    title={isLatest ? 'Latest education' : undefined}
+                    className={`absolute left-[9px] top-6 h-3.5 w-3.5 rounded-full border-2 transition-all ${
+                      isLatest
+                        ? 'border-amber-300 bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.85)] ring-4 ring-amber-400/20'
+                        : isOngoing
+                          ? 'border-[var(--accent)] bg-[var(--accent)]'
+                          : 'border-[var(--border-medium)] bg-[var(--bg-main)]'
                     }`}
                   />
 
@@ -606,7 +571,7 @@ export const EducationPage: React.FC = () => {
                             <GraduationCap className="h-3 w-3" />
                             {levelLabel}
                           </span>
-                          {record.is_current ? (
+                          {isOngoing ? (
                             <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-accent)] bg-[var(--nav-active-bg)] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-primary)]">
                               Ongoing
                             </span>
@@ -615,14 +580,24 @@ export const EducationPage: React.FC = () => {
                               Completed
                             </span>
                           )}
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRecordVisibility(record)}
+                            disabled={isTogglingVisibility}
+                            title={`Click to make ${record.visibility === 'public' ? 'Private' : 'Public'}`}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors cursor-pointer disabled:opacity-60 ${
+                              record.visibility === 'public'
+                                ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+                                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
                             {record.visibility === 'public' ? (
                               <Globe className="h-3 w-3" />
                             ) : (
                               <Lock className="h-3 w-3" />
                             )}
-                            {record.visibility}
-                          </span>
+                            {isTogglingVisibility ? 'Saving...' : record.visibility}
+                          </button>
                         </div>
 
                         <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
@@ -845,9 +820,6 @@ export const EducationPage: React.FC = () => {
             >
               Your Academic Documents
             </h2>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Manage private marksheets, transcripts, and certificates linked to your Education workspace.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -896,8 +868,10 @@ export const EducationPage: React.FC = () => {
               categories={categories}
               defaultDestination="education"
               defaultCategory="marksheet"
+              hideDestinationSelector
+              showCategorySelector
               showNotes
-              showEducationToggle
+              showVisibilityToggle
               onUploaded={(doc) => {
                 setDocuments((prev) => [doc, ...prev]);
                 setUploadPanelOpen(false);
@@ -985,7 +959,8 @@ export const EducationPage: React.FC = () => {
               ) : (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {filteredDocuments.map((doc) => {
-                    const isSelected = Boolean(doc.show_in_education);
+                    const docVisibility = doc.visibility ?? 'private';
+                    const isPublic = docVisibility === 'public';
                     const isToggling = togglingDocId === doc.id;
                     const isConfirmingDocDelete = confirmDeleteDocId === doc.id;
                     const isDeletingDoc = deletingDocId === doc.id;
@@ -1003,18 +978,14 @@ export const EducationPage: React.FC = () => {
                         : 'Academic Vault');
                     const notesText =
                       doc.notes ||
-                      `${formatDocumentCategory(doc.category)} (${doc.original_filename}). ${
-                        isSelected
-                          ? 'Shown in your private Education tab.'
-                          : 'Hidden from your Education tab.'
-                      }`;
+                      `${formatDocumentCategory(doc.category)} (${doc.original_filename}).`;
 
                     return (
                       <article
                         key={doc.id}
                         className="flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4 transition-colors hover:border-[var(--border-medium)]"
                       >
-                        {/* Card Top: Thumbnail + Title + Category + Scan Status */}
+                        {/* Card Top: Thumbnail + Title + Category + Visibility + Status */}
                         <div className="flex items-start gap-3.5">
                           {ready ? (
                             <DocumentThumbnail
@@ -1039,6 +1010,16 @@ export const EducationPage: React.FC = () => {
                               <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
                                 {formatDocumentCategory(doc.category)}
                               </span>
+                              <DocumentVisibilityPill
+                                visibility={docVisibility}
+                                disabled={isToggling}
+                                onToggle={() =>
+                                  void handleSetDocumentVisibility(
+                                    doc,
+                                    isPublic ? 'private' : 'public',
+                                  )
+                                }
+                              />
                               <DocumentStatusBadge status={doc.processing_status} />
                             </div>
 
@@ -1141,19 +1122,19 @@ export const EducationPage: React.FC = () => {
                                 <button
                                   type="button"
                                   role="menuitemradio"
-                                  aria-checked={isSelected}
-                                  onClick={() => void handleSetDocumentDisplay(doc, true)}
+                                  aria-checked={isPublic}
+                                  onClick={() => void handleSetDocumentVisibility(doc, 'public')}
                                   className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                                    isSelected
+                                    isPublic
                                       ? 'bg-[var(--nav-active-bg)] text-[var(--text-primary)] font-medium'
                                       : 'text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
                                   }`}
                                 >
-                                  <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                  <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                                   <div>
-                                    <p>Show in Education tab</p>
+                                    <p>Public</p>
                                     <p className="text-[11px] font-normal text-[var(--text-secondary)]">
-                                      Private Education workspace only
+                                      Visible on your public profile
                                     </p>
                                   </div>
                                 </button>
@@ -1161,19 +1142,19 @@ export const EducationPage: React.FC = () => {
                                 <button
                                   type="button"
                                   role="menuitemradio"
-                                  aria-checked={!isSelected}
-                                  onClick={() => void handleSetDocumentDisplay(doc, false)}
+                                  aria-checked={!isPublic}
+                                  onClick={() => void handleSetDocumentVisibility(doc, 'private')}
                                   className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                                    !isSelected
+                                    !isPublic
                                       ? 'bg-[var(--nav-active-bg)] text-[var(--text-primary)] font-medium'
                                       : 'text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
                                   }`}
                                 >
-                                  <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                                   <div>
-                                    <p>Hide from Education tab</p>
+                                    <p>Private</p>
                                     <p className="text-[11px] font-normal text-[var(--text-secondary)]">
-                                      Keep in document vault only
+                                      Only visible to you
                                     </p>
                                   </div>
                                 </button>

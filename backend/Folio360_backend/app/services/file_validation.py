@@ -1,5 +1,6 @@
 """Magic-byte sniffing and bounded structural validation for Document Vault uploads."""
 
+import re
 from typing import Literal, get_args
 import zlib
 
@@ -21,6 +22,9 @@ _PNG_ALLOWED_BIT_DEPTHS: dict[int, frozenset[int]] = {
     6: frozenset({8, 16}),
 }
 _PDF_STRUCTURE_MARKERS: tuple[bytes, ...] = (b"endobj", b"xref", b"/Root")
+_PDF_ACTIVE_CONTENT_PATTERN = re.compile(
+    rb"/(?:JavaScript|JS|Launch|RichMedia|SubmitForm|ImportData|EmbeddedFiles)(?=[\s/<>\[\]()])"
+)
 
 
 def _raise_malformed(message: str) -> None:
@@ -61,6 +65,12 @@ def _validate_pdf_structure(data: bytes) -> None:
         _raise_malformed("PDF file is truncated or missing %%EOF trailer")
     if not any(marker in data for marker in _PDF_STRUCTURE_MARKERS):
         _raise_malformed("PDF file lacks required structural object or xref markers")
+    if _PDF_ACTIVE_CONTENT_PATTERN.search(data):
+        raise ValidationAppError(
+            message="PDF contains disallowed active content or embedded executables",
+            public_message="Uploaded PDF contains active scripts or embedded attachments that are not allowed.",
+            error_code="UNSAFE_DOCUMENT_CONTENT",
+        )
 
 
 def _validate_png_structure(data: bytes) -> None:

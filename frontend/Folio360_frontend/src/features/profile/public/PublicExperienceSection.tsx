@@ -6,20 +6,24 @@ import {
   formatExperienceLocation,
   getExperienceTypeLabel,
 } from '@/features/experience/experienceHelpers';
-import type { PublicProfile } from '@/types/api';
+import type { PublicProfile, PublicProfileDocument } from '@/types/api';
 import { toSafeExternalUrl } from '@/utils/urlSecurity';
+import { PublicDocumentCard } from './PublicDocumentsSection';
 import { PublicSectionHeader } from './PublicSectionHeader';
 
 interface PublicExperienceSectionProps {
   items: NonNullable<PublicProfile['sections']['experience']>;
+  documents?: PublicProfileDocument[];
   indexLabel?: string;
 }
 
 export const PublicExperienceSection: React.FC<PublicExperienceSectionProps> = ({
   items,
+  documents = [],
   indexLabel,
 }) => {
-  if (items.length === 0) return null;
+  const totalCount = items.length + documents.length;
+  if (totalCount === 0) return null;
 
   return (
     <section
@@ -35,13 +39,14 @@ export const PublicExperienceSection: React.FC<PublicExperienceSectionProps> = (
               indexLabel={indexLabel}
               eyebrow="Career & Roles"
               title="Experience"
-              count={items.length}
+              count={totalCount}
               layout="side"
             />
           </div>
 
-          <div className="lg:col-span-8">
-            <ol className="relative space-y-10 border-l border-[var(--border-subtle)] pl-6 sm:pl-8">
+          <div className="space-y-8 lg:col-span-8">
+            {items.length > 0 && (
+              <ol className="relative space-y-10 border-l border-[var(--border-subtle)] pl-6 sm:pl-8">
               {items.map((exp, idx) => {
                 const dateRange = formatExperienceDateRange(
                   exp.start_date,
@@ -157,7 +162,16 @@ export const PublicExperienceSection: React.FC<PublicExperienceSectionProps> = (
                   </li>
                 );
               })}
-            </ol>
+              </ol>
+            )}
+
+            {documents.length > 0 && (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                {documents.map((doc) => (
+                  <PublicDocumentCard key={doc.id} doc={doc} />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -79,6 +79,7 @@ class PublicProfileCertificate(BaseModel):
     verification_url: str | None = None
     verification_status: str = "self_reported"
     featured: bool = False
+    document: "PublicProfileDocument | None" = None
 
 
 class PublicProfileAchievement(BaseModel):
@@ -124,6 +125,19 @@ class PublicProfileAcademics(BaseModel):
     cgpa: float
 
 
+class PublicProfileDocument(BaseModel):
+    """Publicly visible document explicitly marked Public by its owner."""
+
+    id: str
+    title: str
+    category: str
+    upload_destination: str = "document_vault"
+    mime_type: str
+    size_bytes: int
+    uploaded_at: str
+    content_url: str
+
+
 class PublicProfileSections(BaseModel):
     """Public sections payload matching frontend PublicProfile.sections."""
 
@@ -135,6 +149,7 @@ class PublicProfileSections(BaseModel):
     certificates: list[PublicProfileCertificate] = Field(default_factory=list)
     experience: list[PublicProfileExperience] = Field(default_factory=list)
     achievements: list[PublicProfileAchievement] = Field(default_factory=list)
+    documents: list[PublicProfileDocument] = Field(default_factory=list)
 
 
 class PublicProfileCard(BaseModel):

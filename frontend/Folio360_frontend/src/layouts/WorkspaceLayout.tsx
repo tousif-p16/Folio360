@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Briefcase,
@@ -18,7 +18,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { FolioLogo } from '@/design/components/FolioLogo';
 import { ThemeToggle } from '@/design/components/ThemeToggle';
@@ -65,6 +65,7 @@ const SIDEBAR_ITEMS: NavItem[] = [
 export const WorkspaceLayout: React.FC = () => {
   const { user, logout, logoutAll } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -76,6 +77,21 @@ export const WorkspaceLayout: React.FC = () => {
     error: dashboardError,
     refetch: refetchDashboard,
   } = useApiQuery(() => analyticsService.getDashboard(), []);
+
+  const prevPathnameRef = useRef(location.pathname);
+  useEffect(() => {
+    const prev = prevPathnameRef.current;
+    prevPathnameRef.current = location.pathname;
+    if (prev !== location.pathname && location.pathname === '/workspace') {
+      refetchDashboard();
+    }
+  }, [location.pathname, refetchDashboard]);
+
+  useEffect(() => {
+    const onInvalidate = () => refetchDashboard();
+    window.addEventListener('folio360:dashboard-invalidate', onInvalidate);
+    return () => window.removeEventListener('folio360:dashboard-invalidate', onInvalidate);
+  }, [refetchDashboard]);
 
   const outletContext = useMemo<WorkspaceOutletContext>(
     () => ({
@@ -332,7 +348,7 @@ export const WorkspaceLayout: React.FC = () => {
               className="h-full w-full"
             />
           </div>
-          <div className="relative z-10">
+          <div className="relative">
             <Outlet context={outletContext} />
           </div>
         </main>

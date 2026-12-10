@@ -65,6 +65,9 @@ export interface ResolvedPublicProfile {
   certificates: NonNullable<PublicProfile['sections']['certificates']>;
   achievements: NonNullable<PublicProfile['sections']['achievements']>;
   credentialsTitle: string;
+  certificateDocs: NonNullable<PublicProfile['sections']['documents']>;
+  educationDocs: NonNullable<PublicProfile['sections']['documents']>;
+  experienceDocs: NonNullable<PublicProfile['sections']['documents']>;
   hasContactSection: boolean;
   navSections: PublicNavSection[];
   sectionIndexMap: Partial<Record<PublicSectionId, string>>;
@@ -191,11 +194,26 @@ export function resolvePublicProfileSections(profile: PublicProfile): ResolvedPu
   const allAchievements = [...(profile.sections?.achievements ?? [])];
   const publications = allAchievements.filter((ach) => ach.category === 'publication');
   const achievements = allAchievements.filter((ach) => ach.category !== 'publication');
+  const allPublicDocuments = [...(profile.sections?.documents ?? [])];
 
+  const attachedCertDocIds = new Set(
+    certificates.map((cert) => cert.document?.id).filter((id): id is string => Boolean(id)),
+  );
+  const certificateDocs = allPublicDocuments.filter(
+    (doc) => !attachedCertDocIds.has(doc.id) && doc.upload_destination === 'certificates',
+  );
+  const educationDocs = allPublicDocuments.filter(
+    (doc) => doc.upload_destination === 'education',
+  );
+  const experienceDocs = allPublicDocuments.filter(
+    (doc) => doc.upload_destination === 'experience',
+  );
+
+  const hasCertsOrCertDocs = certificates.length > 0 || certificateDocs.length > 0;
   const credentialsTitle =
-    certificates.length > 0 && achievements.length > 0
+    hasCertsOrCertDocs && achievements.length > 0
       ? 'Credentials & Distinctions'
-      : certificates.length > 0
+      : hasCertsOrCertDocs
         ? 'Certificates'
         : 'Achievements & Distinctions';
 
@@ -210,8 +228,12 @@ export function resolvePublicProfileSections(profile: PublicProfile): ResolvedPu
       count: currentActivities.length,
     });
   }
-  if (experience.length > 0) {
-    rawNavSections.push({ id: 'experience', label: 'Experience', count: experience.length });
+  if (experience.length > 0 || experienceDocs.length > 0) {
+    rawNavSections.push({
+      id: 'experience',
+      label: 'Experience',
+      count: experience.length + experienceDocs.length,
+    });
   }
   if (projects.length > 0) {
     rawNavSections.push({ id: 'projects', label: 'Projects', count: projects.length });
@@ -219,17 +241,21 @@ export function resolvePublicProfileSections(profile: PublicProfile): ResolvedPu
   if (rawSkills.length > 0) {
     rawNavSections.push({ id: 'skills', label: 'Skills', count: rawSkills.length });
   }
-  if (education.length > 0) {
-    rawNavSections.push({ id: 'education', label: 'Education', count: education.length });
+  if (education.length > 0 || educationDocs.length > 0) {
+    rawNavSections.push({
+      id: 'education',
+      label: 'Education',
+      count: education.length + educationDocs.length,
+    });
   }
   if (publications.length > 0) {
     rawNavSections.push({ id: 'publications', label: 'Publications', count: publications.length });
   }
-  if (certificates.length > 0 || achievements.length > 0) {
+  if (hasCertsOrCertDocs || achievements.length > 0) {
     rawNavSections.push({
       id: 'credentials',
-      label: certificates.length > 0 ? 'Credentials' : 'Distinctions',
-      count: certificates.length + achievements.length,
+      label: hasCertsOrCertDocs ? 'Credentials' : 'Distinctions',
+      count: certificates.length + certificateDocs.length + achievements.length,
     });
   }
   if (hasContactSection) {
@@ -269,6 +295,9 @@ export function resolvePublicProfileSections(profile: PublicProfile): ResolvedPu
     certificates,
     achievements,
     credentialsTitle,
+    certificateDocs,
+    educationDocs,
+    experienceDocs,
     hasContactSection,
     navSections,
     sectionIndexMap,

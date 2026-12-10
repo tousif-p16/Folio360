@@ -199,9 +199,9 @@ export const OAuthButtons: React.FC<OAuthButtonsProps> = ({
           type="button"
           disabled={disabled || Boolean(busyProvider)}
           onClick={() => handleOAuth('google')}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[var(--border-medium)] bg-transparent px-4 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 disabled:opacity-50 cursor-pointer"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[var(--border-medium)] bg-transparent px-3 text-[12px] font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:border-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 disabled:opacity-50 cursor-pointer"
         >
-          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true">
+          <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
               fill="currentColor"
               d="M21.35 11.1H12v3.2h5.35c-.25 1.45-1.55 4.25-5.35 4.25-3.22 0-5.85-2.66-5.85-5.95S8.78 6.65 12 6.65c1.83 0 3.06.78 3.76 1.45l2.56-2.46C16.68 4.1 14.55 3.15 12 3.15 7.02 3.15 3 7.18 3 12.15s4.02 9 9 9c5.2 0 8.65-3.65 8.65-8.8 0-.59-.07-1.03-.15-1.25Z"
@@ -214,9 +214,9 @@ export const OAuthButtons: React.FC<OAuthButtonsProps> = ({
           type="button"
           disabled={disabled || Boolean(busyProvider)}
           onClick={() => handleOAuth('github')}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[var(--border-medium)] bg-transparent px-4 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 disabled:opacity-50 cursor-pointer"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[var(--border-medium)] bg-transparent px-3 text-[12px] font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:border-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 disabled:opacity-50 cursor-pointer"
         >
-          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true">
+          <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
               fill="currentColor"
               d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-1.05-.01-1.91-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.72 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z"

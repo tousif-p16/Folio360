@@ -179,6 +179,7 @@ export const PublicProfilePage: React.FC = () => {
 
             <PublicExperienceSection
               items={resolved.experience}
+              documents={resolved.experienceDocs}
               indexLabel={resolved.sectionIndexMap.experience}
             />
 
@@ -195,6 +196,7 @@ export const PublicProfilePage: React.FC = () => {
 
             <PublicEducationSection
               items={resolved.education}
+              documents={resolved.educationDocs}
               indexLabel={resolved.sectionIndexMap.education}
             />
 
@@ -206,6 +208,7 @@ export const PublicProfilePage: React.FC = () => {
             <PublicCredentialsSection
               title={resolved.credentialsTitle}
               certificates={resolved.certificates}
+              certificateDocs={resolved.certificateDocs}
               achievements={resolved.achievements}
               indexLabel={resolved.sectionIndexMap.credentials}
             />
@@ -219,7 +222,7 @@ export const PublicProfilePage: React.FC = () => {
             {isOwnProfile && (
               <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-muted)]/60">
                 <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-6 py-4 text-xs text-[var(--text-secondary)] md:px-10">
-                  <span>Private Vault documents are never shown on public profiles.</span>
+                  <span>Private documents stay hidden — only documents marked Public appear here.</span>
                   <Link
                     to="/workspace/profile"
                     className="rounded-sm font-medium text-[var(--text-primary)] underline underline-offset-4 hover:text-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"

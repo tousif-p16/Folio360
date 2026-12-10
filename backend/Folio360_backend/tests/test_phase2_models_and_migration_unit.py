@@ -121,7 +121,7 @@ def test_phase2_alembic_0025_chain_and_offline_sql(
         script = ScriptDirectory.from_config(cfg)
 
         heads = script.get_heads()
-        assert heads == ["0029_share_link_token_cipher"]
+        assert heads == ["0030_document_visibility"]
 
         rev27 = script.get_revision("0027_rejected_deleted_check")
         assert rev27 is not None

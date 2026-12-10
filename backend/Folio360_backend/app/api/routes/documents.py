@@ -84,6 +84,7 @@ def _to_document_response(doc: Document) -> DocumentResponse:
         original_filename=doc.original_filename,
         category=doc.category,  # type: ignore[arg-type]
         upload_destination=getattr(doc, "upload_destination", "document_vault"),  # type: ignore[arg-type]
+        visibility=getattr(doc, "visibility", "private"),  # type: ignore[arg-type]
         mime_type=doc.mime_type,  # type: ignore[arg-type]
         size_bytes=doc.size_bytes,
         page_count=doc.page_count,
@@ -136,6 +137,7 @@ def upload_document(
     file: UploadFile = File(...),
     category: str | None = Form(default=None),
     upload_destination: str | None = Form(default=None),
+    visibility: str | None = Form(default="private"),
     title: str | None = Form(default=None),
     notes: str | None = Form(default=None),
     show_in_education: bool = Form(default=True),
@@ -150,6 +152,7 @@ def upload_document(
         upload_file=file,
         category=category,
         upload_destination=upload_destination,
+        visibility=visibility,
         title=title,
         notes=notes,
         show_in_education=show_in_education,

@@ -1,5 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileUp, Loader2, Sparkles } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileUp,
+  Globe,
+  Loader2,
+  Lock,
+  Sparkles,
+} from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
 import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
 import { useNotifications } from '@/features/notifications/NotificationContext';
@@ -72,6 +80,52 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export const DocumentVisibilityPill: React.FC<{
+  visibility?: 'private' | 'public';
+  disabled?: boolean;
+  onToggle?: () => void;
+}> = ({ visibility = 'private', disabled = false, onToggle }) => {
+  const isPublic = visibility === 'public';
+  const badgeClass = isPublic
+    ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--text-primary)]'
+    : 'border-[var(--border-subtle)] bg-[var(--surface-muted)] text-[var(--text-secondary)]';
+  const icon = isPublic ? (
+    <Globe className="h-3 w-3 text-[var(--accent)]" />
+  ) : (
+    <Lock className="h-3 w-3" />
+  );
+  const label = isPublic ? 'Public' : 'Private';
+
+  if (!onToggle) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] ${badgeClass}`}
+      >
+        {icon}
+        {label}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onToggle}
+      title={
+        isPublic
+          ? 'Visible on your public profile — click to make Private'
+          : 'Only visible to you — click to make Public'
+      }
+      aria-label={`Document visibility: ${label}. Click to toggle`}
+      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] transition-colors hover:border-[var(--accent)] disabled:cursor-wait disabled:opacity-60 ${badgeClass}`}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+};
+
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
   'image/jpeg',
@@ -107,6 +161,9 @@ interface DocumentUploadWidgetProps {
   submitLabel?: string;
   showNotes?: boolean;
   showEducationToggle?: boolean;
+  showVisibilityToggle?: boolean;
+  hideDestinationSelector?: boolean;
+  showCategorySelector?: boolean;
   showAiSortOption?: boolean;
   onAiSortBatchStarted?: () => void;
   bodyClassName?: string;
@@ -124,7 +181,10 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
   compact = false,
   submitLabel = 'Upload document',
   showNotes = false,
-  showEducationToggle = false,
+  showEducationToggle: _showEducationToggle = false,
+  showVisibilityToggle = false,
+  hideDestinationSelector = false,
+  showCategorySelector = false,
   showAiSortOption = false,
   onAiSortBatchStarted,
   bodyClassName = '',
@@ -138,8 +198,19 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
   const [title, setTitle] = useState('');
   const [uploadDestination, setUploadDestination] =
     useState<DocumentUploadDestination>(defaultDestination);
+  const initialCategory =
+    defaultCategory ?? getDefaultCategoryForDestination(defaultDestination);
+  const [category, setCategory] = useState<DocumentCategory>(initialCategory);
+  const orderedCategoryOptions = React.useMemo(() => {
+    const base = DOCUMENT_CATEGORY_OPTIONS;
+    if (!defaultCategory) return base;
+    const first = base.find((opt) => opt.value === defaultCategory);
+    if (!first) return base;
+    return [first, ...base.filter((opt) => opt.value !== defaultCategory)];
+  }, [defaultCategory]);
+  const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [notes, setNotes] = useState('');
-  const [showInEducation, setShowInEducation] = useState(true);
+  const [notesExpanded, setNotesExpanded] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setErrorState] = useState<string | null>(null);
   const [successMsg, setSuccessMsgState] = useState<string | null>(null);
@@ -189,14 +260,15 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
     setError(null);
     setSuccessMsg(null);
     try {
-      const resolvedCategory =
-        defaultCategory ?? getDefaultCategoryForDestination(uploadDestination);
+      const resolvedCategory = showCategorySelector
+        ? category
+        : (defaultCategory ?? getDefaultCategoryForDestination(uploadDestination));
       const res = await documentsService.upload(selectedFile, {
         title: title.trim() || undefined,
         category: resolvedCategory,
         upload_destination: uploadDestination,
+        visibility: showVisibilityToggle ? visibility : 'private',
         notes: showNotes && notes.trim() ? notes.trim() : undefined,
-        show_in_education: showEducationToggle ? showInEducation : undefined,
       });
       const uploadedDoc = res.document;
       onUploaded(uploadedDoc);
@@ -224,7 +296,9 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
 
       setSelectedFile(null);
       setTitle('');
+      setVisibility('private');
       setNotes('');
+      setNotesExpanded(false);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
@@ -387,67 +461,126 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="doc-upload-destination"
-            className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1.5 whitespace-nowrap"
-          >
-            Upload Destination
-          </label>
-          <select
-            id="doc-upload-destination"
-            aria-label="Upload Destination"
-            value={uploadDestination}
-            onChange={(e) =>
-              setUploadDestination(e.target.value as DocumentUploadDestination)
-            }
-            disabled={uploading}
-            className="h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
-          >
-            {DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!hideDestinationSelector && (
+          <div>
+            <label
+              htmlFor="doc-upload-destination"
+              className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1.5 whitespace-nowrap"
+            >
+              Upload Destination
+            </label>
+            <select
+              id="doc-upload-destination"
+              aria-label="Upload Destination"
+              value={uploadDestination}
+              onChange={(e) =>
+                setUploadDestination(e.target.value as DocumentUploadDestination)
+              }
+              disabled={uploading}
+              className="h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
+            >
+              {DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {showCategorySelector && (
+          <div>
+            <label
+              htmlFor="doc-upload-category"
+              className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1.5 whitespace-nowrap"
+            >
+              Category
+            </label>
+            <select
+              id="doc-upload-category"
+              aria-label="Document Category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as DocumentCategory)}
+              disabled={uploading}
+              className="h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
+            >
+              {orderedCategoryOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
-      {showNotes && (
-        <div>
-          <label className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1.5">
-            Notes <span className="opacity-70">(Optional)</span>
-          </label>
-          <textarea
-            rows={2}
-            maxLength={2000}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            disabled={uploading}
-            placeholder="Optional personal notes about this document (kept private)."
-            className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
-          />
+      {showVisibilityToggle && (
+        <div className="flex flex-col gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-medium text-[var(--text-primary)]">Visibility</p>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {visibility === 'public'
+                ? 'Visible on your public profile.'
+                : 'Private — only visible to you.'}
+            </p>
+          </div>
+          <div className="inline-flex self-start rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-0.5 sm:self-auto">
+            {(['private', 'public'] as const).map((option) => {
+              const active = visibility === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  disabled={uploading}
+                  aria-pressed={active}
+                  onClick={() => setVisibility(option)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-[0.06em] transition-colors ${
+                    active
+                      ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {option === 'public' ? (
+                    <Globe className="h-3 w-3" />
+                  ) : (
+                    <Lock className="h-3 w-3" />
+                  )}
+                  {option}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {showEducationToggle && (
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-2.5 text-xs">
-          <input
-            type="checkbox"
-            checked={showInEducation}
-            onChange={(e) => setShowInEducation(e.target.checked)}
-            disabled={uploading}
-            className="mt-0.5 h-3.5 w-3.5 rounded border-[var(--border-medium)] accent-[var(--accent)]"
-          />
-          <div>
-            <p className="font-medium text-[var(--text-primary)]">
-              Show in my private Education workspace
-            </p>
-            <p className="text-[11px] text-[var(--text-secondary)]">
-              Controls listing in your private Education tab only. Uploaded files remain private and are never shared publicly.
-            </p>
-          </div>
-        </label>
+      {showNotes && (
+        <div>
+          {!notesExpanded && !notes ? (
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => setNotesExpanded(true)}
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              + Add note (optional)
+            </button>
+          ) : (
+            <div>
+              <label className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1.5">
+                Notes <span className="opacity-70">(Optional)</span>
+              </label>
+              <textarea
+                rows={2}
+                maxLength={2000}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                disabled={uploading}
+                placeholder="Optional note about this document."
+                className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
+              />
+            </div>
+          )}
+        </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">

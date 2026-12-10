@@ -1,6 +1,6 @@
 """End-to-end Phase 2 Stage 4 Document Vault upload, metadata, signed URL, security, and linking tests."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import struct
 from unittest.mock import patch
@@ -16,6 +16,7 @@ from app.core.security import create_access_token, hash_password
 from app.db.session import build_sessionmaker
 from app.main import create_app
 from app.models.document import Document
+from app.models.profile import UserProfile
 from app.models.user import User
 from app.services.replication_service import process_expired_document_purges
 
@@ -414,3 +415,164 @@ def test_document_ownership_and_education_in_use_delete_guard(
         edu_after = client.get(f"/api/v1/education/{edu_id}", headers=owner_headers).json()
         assert edu_after["document_ids"] == []
         assert edu_after["documents"] == []
+
+
+@pytest.mark.db
+def test_document_visibility_and_public_profile_proxy(
+    test_database_url: str,
+    db_engine: Engine,
+    clean_document_db: None,
+    tmp_path: Path,
+) -> None:
+    """Verify document visibility defaults, public profile exposure, and content authorization."""
+    del clean_document_db
+    settings, app = _build_test_app(test_database_url, storage_dir=tmp_path)
+    owner = _create_db_user(db_engine, email="doc.vis.owner@example.com")
+    now = datetime.now(timezone.utc)
+    slug = "doc_vis_owner"
+    with build_sessionmaker(db_engine)() as session:
+        session.add(
+            UserProfile(
+                id=uuid.uuid4(),
+                user_id=owner.id,
+                slug=slug,
+                full_name="Visibility Owner",
+                date_of_birth=date(2000, 1, 1),
+                profile_completed=True,
+                profile_completed_at=now,
+            )
+        )
+        session.commit()
+
+    headers = _auth_headers(owner, settings)
+
+    with TestClient(app) as client:  # type: ignore[arg-type]
+        assert (
+            client.patch(
+                "/api/v1/profile/me/visibility",
+                headers=headers,
+                json={"public_enabled": True},
+            ).status_code
+            == 200
+        )
+        # Default upload is private
+        priv_up = client.post(
+            "/api/v1/documents",
+            headers=headers,
+            files={"file": ("secret.pdf", PDF_BYTES, "application/pdf")},
+            data={"category": "marksheet", "title": "Private Transcript"},
+        )
+        assert priv_up.status_code == 201
+        priv_doc = priv_up.json()["document"]
+        assert priv_doc["visibility"] == "private"
+
+        # Upload explicitly marked public
+        pub_up = client.post(
+            "/api/v1/documents",
+            headers=headers,
+            files={"file": ("badge.png", PNG_BYTES, "image/png")},
+            data={
+                "category": "certificate",
+                "title": "Public Cloud Badge",
+                "visibility": "public",
+            },
+        )
+        assert pub_up.status_code == 201
+        pub_doc = pub_up.json()["document"]
+        assert pub_doc["visibility"] == "public"
+
+        # Public profile lists ONLY public documents
+        pub_profile = client.get(f"/api/v1/public/profiles/{slug}")
+        assert pub_profile.status_code == 200
+        pub_docs = pub_profile.json()["sections"]["documents"]
+        assert [d["id"] for d in pub_docs] == [pub_doc["id"]]
+        assert pub_docs[0]["title"] == "Public Cloud Badge"
+
+        # Public document content proxy serves 200 for public and 404 for private
+        pub_content = client.get(
+            f"/api/v1/public/profiles/{slug}/documents/{pub_doc['id']}"
+        )
+        assert pub_content.status_code == 200
+        assert pub_content.content == PNG_BYTES
+
+        priv_content = client.get(
+            f"/api/v1/public/profiles/{slug}/documents/{priv_doc['id']}"
+        )
+        assert priv_content.status_code == 404
+
+        # Flipping visibility via PATCH updates public profile exposure immediately
+        flipped = client.patch(
+            f"/api/v1/documents/{pub_doc['id']}",
+            headers=headers,
+            json={"visibility": "private"},
+        )
+        assert flipped.status_code == 200
+        assert flipped.json()["visibility"] == "private"
+        assert (
+            client.get(
+                f"/api/v1/public/profiles/{slug}/documents/{pub_doc['id']}"
+            ).status_code
+            == 404
+        )
+        assert client.get(f"/api/v1/public/profiles/{slug}").json()["sections"]["documents"] == []
+
+        flipped_secret = client.patch(
+            f"/api/v1/documents/{priv_doc['id']}",
+            headers=headers,
+            json={"visibility": "public"},
+        )
+        assert flipped_secret.status_code == 200
+        assert flipped_secret.json()["visibility"] == "public"
+        assert [
+            d["id"]
+            for d in client.get(f"/api/v1/public/profiles/{slug}").json()["sections"]["documents"]
+        ] == [priv_doc["id"]]
+
+        # Disabling public profile blocks public document access too
+        vis_off = client.patch(
+            "/api/v1/profile/me/visibility",
+            headers=headers,
+            json={"public_enabled": False},
+        )
+        assert vis_off.status_code == 200
+        assert (
+            client.get(
+                f"/api/v1/public/profiles/{slug}/documents/{priv_doc['id']}"
+            ).status_code
+            == 404
+        )
+
+        # Dangerous PDF active content (/JavaScript, /Launch) is rejected before storage
+        js_pdf = b"%PDF-1.7\n1 0 obj\n<< /JavaScript (app.alert(1)) >>\nendobj\n%%EOF\n"
+        unsafe_up = client.post(
+            "/api/v1/documents",
+            headers=headers,
+            files={"file": ("evil.pdf", js_pdf, "application/pdf")},
+            data={"category": "other", "title": "Evil JS PDF"},
+        )
+        assert unsafe_up.status_code == 422
+        assert unsafe_up.json()["error"]["code"] == "UNSAFE_DOCUMENT_CONTENT"
+
+        # Fake HTML payload disguised as .pdf is rejected via magic-byte sniffing
+        fake_pdf = client.post(
+            "/api/v1/documents",
+            headers=headers,
+            files={"file": ("xss.pdf", b"<script>alert(1)</script>", "application/pdf")},
+            data={"category": "other", "title": "XSS"},
+        )
+        assert fake_pdf.status_code == 415
+        assert fake_pdf.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+
+        # Resume Studio extracts structured entries from selected ready documents
+        extract_resp = client.post(
+            "/api/v1/resumes/extract-documents",
+            headers=headers,
+            json={"document_ids": [pub_doc["id"], priv_doc["id"]]},
+        )
+        assert extract_resp.status_code == 200
+        extracted = extract_resp.json()["items"]
+        assert len(extracted) == 2
+        assert extracted[0]["document_id"] == pub_doc["id"]
+        assert extracted[0]["target_section"] == "certificates"
+        assert extracted[1]["document_id"] == priv_doc["id"]
+        assert extracted[1]["target_section"] == "education"

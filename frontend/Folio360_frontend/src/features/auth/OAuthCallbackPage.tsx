@@ -12,13 +12,24 @@ import { AuthShell } from './AuthShell';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   access_denied: 'You cancelled sign-in with the provider.',
+  oauth_cancelled: 'You cancelled sign-in with the provider.',
   OAUTH_DENIED: 'Authentication was cancelled or denied by the provider.',
   OAUTH_STATE_INVALID:
     'Security validation failed (invalid or expired OAuth state). Please try again.',
+  invalid_oauth_state:
+    'Security validation failed (invalid or expired OAuth state). Please try again.',
+  oauth_provider_error:
+    'The sign-in provider returned an error. Please try again.',
   ACCOUNT_EXISTS_UNVERIFIED:
     'An account with this email already exists but is not verified yet. Sign in with your password and verify your email first.',
+  email_already_registered:
+    'An account with this email already exists (registered with a password or another sign-in provider). Sign in with your original method or choose a different account.',
   OAUTH_EMAIL_UNVERIFIED:
     'Your provider account does not have a verified primary email address.',
+  verified_email_required:
+    'Your provider account does not have a verified primary email address.',
+  account_inactive:
+    'This account is currently inactive.',
   OAUTH_UNAVAILABLE:
     'OAuth authentication requires the Folio360 backend OAuth endpoints, which are unavailable in mock mode.',
 };

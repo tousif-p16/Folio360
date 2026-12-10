@@ -20,6 +20,7 @@ DocumentUploadDestination = Literal[
     "certificates",
     "experience",
 ]
+DocumentVisibility = Literal["private", "public"]
 DocumentMimeType = Literal["application/pdf", "image/jpeg", "image/png"]
 DocumentProcessingStatus = Literal[
     "pending_scan",
@@ -126,6 +127,7 @@ class DocumentResponse(BaseModel):
     original_filename: str
     category: DocumentCategory
     upload_destination: DocumentUploadDestination = "document_vault"
+    visibility: DocumentVisibility = "private"
     mime_type: DocumentMimeType
     size_bytes: int
     page_count: int | None
@@ -164,6 +166,7 @@ class DocumentUpdateRequest(BaseModel):
     title: str | None = None
     category: DocumentCategory | None = None
     upload_destination: DocumentUploadDestination | None = None
+    visibility: DocumentVisibility | None = None
     notes: str | None = None
     show_in_education: bool | None = None
 
@@ -193,6 +196,15 @@ class DocumentUpdateRequest(BaseModel):
             raise ValueError("upload_destination must be a string")
         return value.strip().lower()
 
+    @field_validator("visibility", mode="before")
+    @classmethod
+    def normalize_visibility(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("visibility must be a string")
+        return value.strip().lower()
+
     @field_validator("notes", mode="before")
     @classmethod
     def validate_notes(cls, value: Any) -> str | None:
@@ -202,7 +214,13 @@ class DocumentUpdateRequest(BaseModel):
     def validate_patch_invariants(self) -> "DocumentUpdateRequest":
         if not self.model_fields_set:
             raise ValueError("At least one document metadata field must be provided")
-        for non_nullable_field in ("title", "category", "upload_destination", "show_in_education"):
+        for non_nullable_field in (
+            "title",
+            "category",
+            "upload_destination",
+            "visibility",
+            "show_in_education",
+        ):
             if (
                 non_nullable_field in self.model_fields_set
                 and getattr(self, non_nullable_field) is None

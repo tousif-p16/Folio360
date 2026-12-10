@@ -63,8 +63,30 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
   const [jobResult, setJobResult] = useState<ResumeJobAnalyzeResponse | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
 
+  const buildEntryFallbackText = (entry: {
+    title?: string | null;
+    subtitle?: string | null;
+    location?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    description?: string | null;
+    bullets?: string[];
+  }): string => {
+    const existing = [entry.description ?? '', ...(entry.bullets ?? [])]
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+    if (existing) return existing;
+    const dates = [entry.start_date, entry.end_date].filter(Boolean).join(' - ');
+    return [entry.title, entry.subtitle, entry.location, dates]
+      .filter((v): v is string => Boolean(v && v.trim()))
+      .join(' · ');
+  };
+
   const loadTargetText = (targetKey: string) => {
     setAiTarget(targetKey);
+    setAiResult(null);
+    setAiError(null);
     if (targetKey === 'summary') {
       setAiInputText(resume.summary ?? '');
       return;
@@ -72,12 +94,17 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
     const [sec, id] = targetKey.split(':');
     const list = (resume.content?.[sec as keyof NonNullable<Resume['content']>] ?? []) as {
       id: string;
+      title?: string | null;
+      subtitle?: string | null;
+      location?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
       description?: string | null;
       bullets?: string[];
     }[];
     const entry = list.find((item) => item.id === id);
     if (!entry) return;
-    setAiInputText([entry.description ?? '', ...(entry.bullets ?? [])].filter(Boolean).join('\n'));
+    setAiInputText(buildEntryFallbackText(entry));
   };
 
   const handleRunAi = async () => {
@@ -85,15 +112,42 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
     setAiError(null);
     try {
       const contextItems = [
+        ...(resume.content?.education.map((e) => `${e.title} at ${e.subtitle ?? ''}`) ?? []),
         ...(resume.content?.skills.map((s) => s.name) ?? []),
         ...(resume.content?.projects.map((p) => `${p.title}: ${p.description ?? ''}`) ?? []),
         ...(resume.content?.experience.map((e) => `${e.title} at ${e.subtitle ?? ''}`) ?? []),
+        ...(resume.content?.certificates.map((c) => `${c.title} (${c.subtitle ?? ''})`) ?? []),
       ].slice(0, 20);
+
+      let effectiveText = aiInputText.trim();
+      if (!effectiveText) {
+        if (aiTarget === 'summary') {
+          effectiveText = [resume.personal?.headline, ...contextItems]
+            .filter(Boolean)
+            .join('. ');
+        } else {
+          const [sec, id] = aiTarget.split(':');
+          const list = (resume.content?.[sec as keyof NonNullable<Resume['content']>] ?? []) as {
+            id: string;
+            title?: string | null;
+            subtitle?: string | null;
+            location?: string | null;
+            start_date?: string | null;
+            end_date?: string | null;
+            description?: string | null;
+            bullets?: string[];
+          }[];
+          const entry = list.find((item) => item.id === id);
+          if (entry) {
+            effectiveText = buildEntryFallbackText(entry);
+          }
+        }
+      }
 
       const resp = await resumesService.assistSection({
         action: aiAction,
         section_type: aiTarget.split(':')[0] || 'summary',
-        text: aiInputText,
+        text: effectiveText,
         target_role: resume.target_role,
         context_items: contextItems,
       });
@@ -141,7 +195,7 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
       return;
     }
 
-    if (aiTarget === 'summary' || aiResult.action === 'generate_summary') {
+    if (aiTarget === 'summary') {
       onApplyResumeUpdate((prev) => ({
         ...prev,
         summary:
@@ -168,17 +222,25 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
           | 'publications';
         const list = currentContent[key];
         if (!Array.isArray(list)) return prev;
+        const lines = suggestionText
+          .split('\n')
+          .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+          .filter(Boolean);
+        const writeAsBullets =
+          aiResult.action === 'convert_to_bullets' ||
+          (aiResult.action !== 'generate_summary' &&
+            (aiResult.suggested_bullets.length > 0 || lines.length > 1));
+
         return {
           ...prev,
+          sections: prev.sections.map((section) =>
+            section.type === key ? { ...section, enabled: true } : section,
+          ),
           content: {
             ...currentContent,
             [key]: list.map((item) => {
               if (item.id !== id) return item;
-              const lines = suggestionText
-                .split('\n')
-                .map((l) => l.replace(/^[-•*]\s*/, '').trim())
-                .filter(Boolean);
-              if (aiResult.suggested_bullets.length > 0 || lines.length > 1) {
+              if (writeAsBullets) {
                 return {
                   ...item,
                   bullets:
@@ -198,6 +260,7 @@ export const ResumeToolsPanel: React.FC<ResumeToolsPanelProps> = ({
           },
         };
       });
+      setAiInputText(suggestionText);
       setAiResult(null);
     }
   };

@@ -12,7 +12,6 @@ import {
   Lock,
   MapPin,
   Pencil,
-  Star,
   X,
 } from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
@@ -118,11 +117,6 @@ export const ExperienceDetailsModal: React.FC<ExperienceDetailsModalProps> = ({
               {item.is_current && (
                 <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-emerald-700 dark:text-emerald-300">
                   Current
-                </span>
-              )}
-              {item.featured && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-amber-600 dark:text-amber-300">
-                  <Star className="h-3 w-3 fill-current" /> Featured
                 </span>
               )}
               <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-secondary)]">

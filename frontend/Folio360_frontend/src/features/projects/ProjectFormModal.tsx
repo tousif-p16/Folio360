@@ -1,5 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Globe, ImagePlus, Lock, Plus, Trash2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Globe,
+  ImagePlus,
+  Lock,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
 import { projectsService } from '@/services/api/projects.service';
 import type { Project, ProjectCreate, Visibility } from '@/types/api';
@@ -60,6 +71,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   const [removeExistingCover, setRemoveExistingCover] = useState(false);
   const [coverAlt, setCoverAlt] = useState('');
   const [imageError, setImageError] = useState<string | null>(null);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -75,6 +87,18 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     const existingCover = editingProject?.images?.[0] ?? null;
     setPreviewUrl(existingCover ? resolveProjectImageUrl(existingCover.url) : null);
     setCoverAlt(existingCover?.alt ?? '');
+    setShowMoreDetails(
+      Boolean(
+        editingProject?.description?.trim() ||
+          editingProject?.github_url?.trim() ||
+          editingProject?.live_url?.trim() ||
+          editingProject?.start_date ||
+          editingProject?.end_date ||
+          editingProject?.is_ongoing ||
+          editingProject?.featured ||
+          existingCover,
+      ),
+    );
   }, [open, editingProject]);
 
   useEffect(() => {
@@ -188,6 +212,14 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     const validationErrors = validateProjectForm(normalizedValues);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      if (
+        validationErrors.description ||
+        validationErrors.github_url ||
+        validationErrors.live_url ||
+        validationErrors.date_range
+      ) {
+        setShowMoreDetails(true);
+      }
       return;
     }
 
@@ -259,7 +291,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-[2px]"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget && !saving) {
@@ -271,7 +303,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="project-modal-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
+        className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
           <div>
@@ -377,24 +409,6 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
                   <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.summary}</p>
                 )}
               </div>
-
-              <div className="mt-3.5">
-                <label htmlFor="proj-description" className={LABEL_CLASS}>
-                  Details <span className="opacity-70">(Optional)</span>
-                </label>
-                <textarea
-                  id="proj-description"
-                  rows={3}
-                  value={values.description}
-                  onChange={(e) => updateField('description', e.target.value)}
-                  placeholder="Architecture highlights, key outcomes, or technical decisions."
-                  aria-invalid={Boolean(errors.description)}
-                  className={`${TEXTAREA_BASE_CLASS} resize-y ${fieldBorder(errors.description)}`}
-                />
-                {errors.description && (
-                  <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.description}</p>
-                )}
-              </div>
             </section>
 
             {/* Tech Stack */}
@@ -447,204 +461,243 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
               )}
             </section>
 
-            {/* Links & Timeline */}
-            <section
-              aria-labelledby="proj-section-links"
-              className="border-t border-[var(--border-subtle)] pt-5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3 id="proj-section-links" className={SECTION_HEADING_CLASS}>
-                  Links &amp; Timeline
-                </h3>
-                <div className="flex flex-wrap items-center gap-4">
-                  <label
-                    htmlFor="proj-is-ongoing"
-                    className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]"
-                  >
-                    <input
-                      id="proj-is-ongoing"
-                      type="checkbox"
-                      checked={values.is_ongoing}
-                      onChange={(e) => handleOngoingToggle(e.target.checked)}
-                      className="h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
-                    />
-                    <span>Ongoing</span>
-                  </label>
-                  <label
-                    htmlFor="proj-featured"
-                    className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]"
-                  >
-                    <input
-                      id="proj-featured"
-                      type="checkbox"
-                      checked={values.featured}
-                      onChange={(e) => updateField('featured', e.target.checked)}
-                      className="h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
-                    />
-                    <span>Featured</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="proj-github-url" className={LABEL_CLASS}>
-                    Repository URL <span className="opacity-70">(Optional)</span>
-                  </label>
-                  <input
-                    id="proj-github-url"
-                    type="url"
-                    value={values.github_url}
-                    onChange={(e) => updateField('github_url', e.target.value)}
-                    placeholder="https://github.com/username/repo"
-                    aria-invalid={Boolean(errors.github_url)}
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.github_url)}`}
-                  />
-                  {errors.github_url && (
-                    <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.github_url}</p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="proj-live-url" className={LABEL_CLASS}>
-                    Live / Demo URL <span className="opacity-70">(Optional)</span>
-                  </label>
-                  <input
-                    id="proj-live-url"
-                    type="url"
-                    value={values.live_url}
-                    onChange={(e) => updateField('live_url', e.target.value)}
-                    placeholder="https://myproject.dev"
-                    aria-invalid={Boolean(errors.live_url)}
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.live_url)}`}
-                  />
-                  {errors.live_url && (
-                    <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.live_url}</p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="proj-start-date" className={LABEL_CLASS}>
-                    Start Date <span className="opacity-70">(Optional)</span>
-                  </label>
-                  <input
-                    id="proj-start-date"
-                    type="date"
-                    value={values.start_date}
-                    onChange={(e) => updateField('start_date', e.target.value)}
-                    aria-invalid={Boolean(errors.date_range)}
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.date_range)}`}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="proj-end-date" className={LABEL_CLASS}>
-                    End Date{' '}
-                    <span className="opacity-70">
-                      {values.is_ongoing ? '(Ongoing)' : '(Optional)'}
-                    </span>
-                  </label>
-                  <input
-                    id="proj-end-date"
-                    type="date"
-                    disabled={values.is_ongoing}
-                    value={values.end_date}
-                    onChange={(e) => updateField('end_date', e.target.value)}
-                    aria-invalid={Boolean(errors.date_range)}
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.date_range)}`}
-                  />
-                </div>
-              </div>
-
-              {errors.date_range && (
-                <p
-                  role="alert"
-                  className="mt-2.5 flex items-center gap-1.5 text-xs text-[var(--danger-text)]"
-                >
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span>{errors.date_range}</span>
-                </p>
-              )}
-            </section>
-
-            {/* Cover Image */}
-            <section
-              aria-labelledby="proj-section-cover"
-              className="border-t border-[var(--border-subtle)] pt-5"
-            >
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 id="proj-section-cover" className={SECTION_HEADING_CLASS}>
-                  Cover Image <span className="opacity-70">(Optional · Max 5 MB)</span>
-                </h3>
-                {previewUrl && (
-                  <button
-                    type="button"
-                    onClick={handleRemoveCover}
-                    className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--danger-text)] hover:underline"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    Remove image
-                  </button>
+            {/* Collapsible Optional Details */}
+            <div className="border-t border-[var(--border-subtle)] pt-4">
+              <button
+                type="button"
+                aria-expanded={showMoreDetails}
+                onClick={() => setShowMoreDetails((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                {showMoreDetails ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
                 )}
-              </div>
+                <span>More details (optional)</span>
+              </button>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleFileChange}
-                className="hidden"
-                aria-label="Upload project cover image"
-              />
-
-              {previewUrl ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[180px_1fr] sm:items-center">
-                  <div className="aspect-[16/10] overflow-hidden rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)]">
-                    <img
-                      src={previewUrl}
-                      alt={coverAlt || values.title || 'Project cover preview'}
-                      className="h-full w-full object-cover"
+              {showMoreDetails && (
+                <div className="mt-4 space-y-5">
+                  <div>
+                    <label htmlFor="proj-description" className={LABEL_CLASS}>
+                      Details
+                    </label>
+                    <textarea
+                      id="proj-description"
+                      rows={3}
+                      value={values.description}
+                      onChange={(e) => updateField('description', e.target.value)}
+                      placeholder="Architecture highlights, key outcomes, or technical decisions."
+                      aria-invalid={Boolean(errors.description)}
+                      className={`${TEXTAREA_BASE_CLASS} resize-y ${fieldBorder(errors.description)}`}
                     />
+                    {errors.description && (
+                      <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.description}</p>
+                    )}
                   </div>
-                  <div className="space-y-2.5">
-                    <div>
-                      <label htmlFor="proj-cover-alt" className={LABEL_CLASS}>
-                        Image Alt Text
-                      </label>
-                      <input
-                        id="proj-cover-alt"
-                        type="text"
-                        value={coverAlt}
-                        onChange={(e) => setCoverAlt(e.target.value)}
-                        placeholder="Describe the project screenshot"
-                        className={`${INPUT_BASE_CLASS} ${fieldBorder()}`}
-                      />
-                    </div>
-                    <PillButton
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <ImagePlus className="h-3.5 w-3.5" />
-                      Replace cover image
-                    </PillButton>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-dashed border-[var(--border-medium)] bg-[var(--bg-main)]/70 px-4 py-5 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]"
-                >
-                  <ImagePlus className="h-4 w-4" />
-                  <span>Upload a JPEG, PNG, or WebP cover image</span>
-                </button>
-              )}
 
-              {imageError && (
-                <p className="mt-2 text-xs text-[var(--danger-text)]">{imageError}</p>
+                  {/* Links & Timeline */}
+                  <section
+                    aria-labelledby="proj-section-links"
+                    className="border-t border-[var(--border-subtle)] pt-4"
+                  >
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h3 id="proj-section-links" className={SECTION_HEADING_CLASS}>
+                        Links &amp; Timeline
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-4">
+                        <label
+                          htmlFor="proj-is-ongoing"
+                          className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]"
+                        >
+                          <input
+                            id="proj-is-ongoing"
+                            type="checkbox"
+                            checked={values.is_ongoing}
+                            onChange={(e) => handleOngoingToggle(e.target.checked)}
+                            className="h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
+                          />
+                          <span>Ongoing</span>
+                        </label>
+                        <label
+                          htmlFor="proj-featured"
+                          className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]"
+                        >
+                          <input
+                            id="proj-featured"
+                            type="checkbox"
+                            checked={values.featured}
+                            onChange={(e) => updateField('featured', e.target.checked)}
+                            className="h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
+                          />
+                          <span>Featured</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="proj-github-url" className={LABEL_CLASS}>
+                          Repository URL
+                        </label>
+                        <input
+                          id="proj-github-url"
+                          type="url"
+                          value={values.github_url}
+                          onChange={(e) => updateField('github_url', e.target.value)}
+                          placeholder="https://github.com/username/repo"
+                          aria-invalid={Boolean(errors.github_url)}
+                          className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.github_url)}`}
+                        />
+                        {errors.github_url && (
+                          <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.github_url}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="proj-live-url" className={LABEL_CLASS}>
+                          Live / Demo URL
+                        </label>
+                        <input
+                          id="proj-live-url"
+                          type="url"
+                          value={values.live_url}
+                          onChange={(e) => updateField('live_url', e.target.value)}
+                          placeholder="https://myproject.dev"
+                          aria-invalid={Boolean(errors.live_url)}
+                          className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.live_url)}`}
+                        />
+                        {errors.live_url && (
+                          <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.live_url}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="proj-start-date" className={LABEL_CLASS}>
+                          Start Date
+                        </label>
+                        <input
+                          id="proj-start-date"
+                          type="date"
+                          value={values.start_date}
+                          onChange={(e) => updateField('start_date', e.target.value)}
+                          aria-invalid={Boolean(errors.date_range)}
+                          className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.date_range)}`}
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="proj-end-date" className={LABEL_CLASS}>
+                          End Date{' '}
+                          <span className="opacity-70">
+                            {values.is_ongoing ? '(Ongoing)' : ''}
+                          </span>
+                        </label>
+                        <input
+                          id="proj-end-date"
+                          type="date"
+                          disabled={values.is_ongoing}
+                          value={values.end_date}
+                          onChange={(e) => updateField('end_date', e.target.value)}
+                          aria-invalid={Boolean(errors.date_range)}
+                          className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.date_range)}`}
+                        />
+                      </div>
+                    </div>
+
+                    {errors.date_range && (
+                      <p
+                        role="alert"
+                        className="mt-2.5 flex items-center gap-1.5 text-xs text-[var(--danger-text)]"
+                      >
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>{errors.date_range}</span>
+                      </p>
+                    )}
+                  </section>
+
+                  {/* Cover Image */}
+                  <section
+                    aria-labelledby="proj-section-cover"
+                    className="border-t border-[var(--border-subtle)] pt-4"
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h3 id="proj-section-cover" className={SECTION_HEADING_CLASS}>
+                        Cover Image <span className="opacity-70">(Max 5 MB)</span>
+                      </h3>
+                      {previewUrl && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveCover}
+                          className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--danger-text)] hover:underline"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Remove image
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleFileChange}
+                      className="hidden"
+                      aria-label="Upload project cover image"
+                    />
+
+                    {previewUrl ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[180px_1fr] sm:items-center">
+                        <div className="aspect-[16/10] overflow-hidden rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)]">
+                          <img
+                            src={previewUrl}
+                            alt={coverAlt || values.title || 'Project cover preview'}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="space-y-2.5">
+                          <div>
+                            <label htmlFor="proj-cover-alt" className={LABEL_CLASS}>
+                              Image Alt Text
+                            </label>
+                            <input
+                              id="proj-cover-alt"
+                              type="text"
+                              value={coverAlt}
+                              onChange={(e) => setCoverAlt(e.target.value)}
+                              placeholder="Describe the project screenshot"
+                              className={`${INPUT_BASE_CLASS} ${fieldBorder()}`}
+                            />
+                          </div>
+                          <PillButton
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => fileInputRef.current?.click()}
+                          >
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            Replace cover image
+                          </PillButton>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-dashed border-[var(--border-medium)] bg-[var(--bg-main)]/70 px-4 py-5 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]"
+                      >
+                        <ImagePlus className="h-4 w-4" />
+                        <span>Upload a JPEG, PNG, or WebP cover image</span>
+                      </button>
+                    )}
+
+                    {imageError && (
+                      <p className="mt-2 text-xs text-[var(--danger-text)]">{imageError}</p>
+                    )}
+                  </section>
+                </div>
               )}
-            </section>
+            </div>
 
             {/* Visibility */}
             <section

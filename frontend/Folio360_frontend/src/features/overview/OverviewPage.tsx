@@ -100,6 +100,14 @@ export const OverviewPage: React.FC = () => {
     void loadRecentDocs();
   }, [loadRecentDocs]);
 
+  useEffect(() => {
+    const onInvalidate = () => {
+      void loadRecentDocs();
+    };
+    window.addEventListener('folio360:dashboard-invalidate', onInvalidate);
+    return () => window.removeEventListener('folio360:dashboard-invalidate', onInvalidate);
+  }, [loadRecentDocs]);
+
   const handleDocumentUploaded = useCallback(
     (doc: Document) => {
       setRecentDocs((prev) => [doc, ...prev.filter((item) => item.id !== doc.id)].slice(0, 4));

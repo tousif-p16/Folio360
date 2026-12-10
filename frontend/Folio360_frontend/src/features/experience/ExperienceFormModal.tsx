@@ -2,17 +2,18 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Globe,
   Loader2,
   Lock,
   Plus,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
 import { EvidenceDocumentPicker } from '@/features/certificates/EvidenceDocumentPicker';
-import { experienceService, skillsService } from '@/services/api';
+import { documentsService, experienceService, skillsService } from '@/services/api';
 import type { SkillRecord } from '@/services/api/skills.service';
 import type { ApiClientError } from '@/services/http';
 import type {
@@ -58,13 +59,14 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
   const [selectedSkillIds, setSelectedSkillIds] = useState<UUID[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<UUID[]>([]);
   const [visibility, setVisibility] = useState<Visibility>('private');
-  const [featured, setFeatured] = useState(false);
 
   const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([]);
   const [loadingSkills, setLoadingSkills] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [pendingDocFile, setPendingDocFile] = useState<File | null>(null);
 
   const isEditing = Boolean(editingExperience);
 
@@ -85,7 +87,17 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
       setSelectedSkillIds((editingExperience.skills ?? []).map((s) => s.id));
       setSelectedDocIds((editingExperience.documents ?? []).map((d) => d.id));
       setVisibility(editingExperience.visibility ?? 'private');
-      setFeatured(Boolean(editingExperience.featured));
+      setShowMoreDetails(
+        Boolean(
+          editingExperience.location?.trim() ||
+            editingExperience.is_remote ||
+            editingExperience.organization_url?.trim() ||
+            editingExperience.description?.trim() ||
+            (editingExperience.highlights?.length ?? 0) > 0 ||
+            (editingExperience.skills?.length ?? 0) > 0 ||
+            (editingExperience.documents?.length ?? 0) > 0,
+        ),
+      );
     } else {
       setType('internship');
       setRole('');
@@ -101,11 +113,12 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
       setSelectedSkillIds([]);
       setSelectedDocIds([]);
       setVisibility('private');
-      setFeatured(false);
+      setShowMoreDetails(false);
     }
     setHighlightDraft('');
     setFieldError(null);
     setSubmitError(null);
+    setPendingDocFile(null);
   }, [open, editingExperience]);
 
   useEffect(() => {
@@ -183,6 +196,7 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
       return;
     }
     if (trimmedUrl && !/^https?:\/\/\S+$/i.test(trimmedUrl)) {
+      setShowMoreDetails(true);
       setFieldError('Organization website must be a valid http:// or https:// URL.');
       return;
     }
@@ -196,26 +210,45 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
       return;
     }
 
-    const payload: ExperienceCreate = {
-      type,
-      organization: trimmedOrg,
-      role: trimmedRole,
-      location: location.trim() || null,
-      is_remote: isRemote,
-      organization_url: trimmedUrl || null,
-      start_date: startDate,
-      end_date: isCurrent ? null : endDate || null,
-      is_current: isCurrent,
-      description: description.trim() || null,
-      highlights: finalHighlights.map((item) => item.trim()).filter(Boolean),
-      skill_ids: selectedSkillIds,
-      document_ids: selectedDocIds,
-      featured,
-      visibility,
-    };
-
     setSaving(true);
     try {
+      let nextDocIds = [...selectedDocIds];
+      if (pendingDocFile) {
+        const upRes = await documentsService.upload(pendingDocFile, {
+          title: `${trimmedRole} — ${trimmedOrg}`,
+          category: 'other',
+          upload_destination: 'experience',
+          visibility,
+        });
+        if (upRes.document.processing_status === 'rejected' || upRes.document.processing_status === 'scan_failed') {
+          setSubmitError(
+            upRes.document.failure_reason ||
+              'Uploaded document did not pass security validation.',
+          );
+          setSaving(false);
+          return;
+        }
+        nextDocIds = [...nextDocIds, upRes.document.id];
+      }
+
+      const payload: ExperienceCreate = {
+        type,
+        organization: trimmedOrg,
+        role: trimmedRole,
+        location: location.trim() || null,
+        is_remote: isRemote,
+        organization_url: trimmedUrl || null,
+        start_date: startDate,
+        end_date: isCurrent ? null : endDate || null,
+        is_current: isCurrent,
+        description: description.trim() || null,
+        highlights: finalHighlights.map((item) => item.trim()).filter(Boolean),
+        skill_ids: selectedSkillIds,
+        document_ids: nextDocIds,
+        featured: false,
+        visibility,
+      };
+
       const saved = editingExperience
         ? await experienceService.update(editingExperience.id, payload)
         : await experienceService.create(payload);
@@ -231,7 +264,7 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="experience-modal-title"
@@ -240,7 +273,7 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
       }}
     >
       <div
-        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
+        className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b border-[var(--border-subtle)] px-6 py-5">
@@ -311,54 +344,22 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label htmlFor="exp-type" className={LABEL_CLASS}>
-                Experience Type *
-              </label>
-              <select
-                id="exp-type"
-                value={type}
-                onChange={(e) => setType(e.target.value as ExperienceType)}
-                className={INPUT_CLASS}
-              >
-                {EXPERIENCE_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="exp-location" className={LABEL_CLASS}>
-                Location
-              </label>
-              <input
-                id="exp-location"
-                type="text"
-                maxLength={200}
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="e.g., Bengaluru, India"
-                className={INPUT_CLASS}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="exp-url" className={LABEL_CLASS}>
-                Organization URL
-              </label>
-              <input
-                id="exp-url"
-                type="url"
-                maxLength={512}
-                value={organizationUrl}
-                onChange={(e) => setOrganizationUrl(e.target.value)}
-                placeholder="https://company.com"
-                className={INPUT_CLASS}
-              />
-            </div>
+          <div>
+            <label htmlFor="exp-type" className={LABEL_CLASS}>
+              Experience Type *
+            </label>
+            <select
+              id="exp-type"
+              value={type}
+              onChange={(e) => setType(e.target.value as ExperienceType)}
+              className={INPUT_CLASS}
+            >
+              {EXPERIENCE_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -391,7 +392,7 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
+          <div>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]">
               <input
                 type="checkbox"
@@ -405,172 +406,219 @@ export const ExperienceFormModal: React.FC<ExperienceFormModalProps> = ({
               />
               <span>I currently work or serve in this role</span>
             </label>
-
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]">
-              <input
-                type="checkbox"
-                checked={isRemote}
-                onChange={(e) => setIsRemote(e.target.checked)}
-                className="h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
-              />
-              <span>Remote role</span>
-            </label>
           </div>
 
-          <div>
-            <label htmlFor="exp-description" className={LABEL_CLASS}>
-              Description
-            </label>
-            <textarea
-              id="exp-description"
-              rows={3}
-              maxLength={5000}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Summarize your responsibilities, scope, and impact..."
-              className="w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="exp-highlight-draft" className={LABEL_CLASS}>
-              Key Highlights ({highlights.length}/15)
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="exp-highlight-draft"
-                type="text"
-                maxLength={300}
-                value={highlightDraft}
-                onChange={(e) => setHighlightDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addHighlight();
-                  }
-                }}
-                placeholder="e.g., Reduced API p95 latency by 35%"
-                className={INPUT_CLASS}
-              />
-              <PillButton
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={addHighlight}
-                disabled={!highlightDraft.trim() || highlights.length >= 15}
-              >
-                <Plus className="h-3.5 w-3.5" /> Add
-              </PillButton>
-            </div>
-            {highlights.length > 0 && (
-              <ul className="mt-2.5 space-y-1.5">
-                {highlights.map((item, idx) => (
-                  <li
-                    key={`${idx}-${item}`}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
-                  >
-                    <span className="min-w-0 flex-1 break-words">{item}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setHighlights((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      aria-label={`Remove highlight ${idx + 1}`}
-                      className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger-text)]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div>
-            <p className={LABEL_CLASS}>Linked Skills</p>
-            {loadingSkills ? (
-              <p className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading skills…
-              </p>
-            ) : availableSkills.length === 0 ? (
-              <p className="text-xs text-[var(--text-secondary)]">
-                No workspace skills added yet. You can create skills in the Skills page anytime.
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {availableSkills.map((skill) => {
-                  const selected = selectedSkillIds.includes(skill.id);
-                  return (
-                    <button
-                      key={skill.id}
-                      type="button"
-                      onClick={() => toggleSkill(skill.id)}
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors ${
-                        selected
-                          ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {selected && <Check className="h-3 w-3" />}
-                      {skill.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <EvidenceDocumentPicker
-            mode="multiple"
-            selectedIds={selectedDocIds}
-            onChange={setSelectedDocIds}
-            defaultUploadCategory="other"
-            disabled={saving}
-          />
-
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className={LABEL_CLASS}>Visibility</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setVisibility('private')}
-                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${
-                    visibility === 'private'
-                      ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  <Lock className="h-3.5 w-3.5" /> Private
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisibility('public')}
-                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${
-                    visibility === 'public'
-                      ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  <Globe className="h-3.5 w-3.5" /> Public
-                </button>
-              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {visibility === 'public'
+                  ? 'Visible on your public Folio360 portfolio.'
+                  : 'Private to your workspace.'}
+              </p>
             </div>
-
-            <div className="flex items-end">
+            <div className="flex gap-2 sm:w-56">
               <button
                 type="button"
-                onClick={() => setFeatured((prev) => !prev)}
-                className={`inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 text-xs transition-colors ${
-                  featured
-                    ? 'border-amber-500/40 bg-amber-500/12 font-medium text-amber-600 dark:text-amber-300'
+                onClick={() => setVisibility('private')}
+                className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                  visibility === 'private'
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
                 }`}
               >
-                <Star className={`h-3.5 w-3.5 ${featured ? 'fill-current' : ''}`} />
-                {featured ? 'Featured on top' : 'Mark as featured'}
+                <Lock className="h-3.5 w-3.5" /> Private
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibility('public')}
+                className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                  visibility === 'public'
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" /> Public
               </button>
             </div>
+          </div>
+
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <button
+              type="button"
+              aria-expanded={showMoreDetails}
+              onClick={() => setShowMoreDetails((prev) => !prev)}
+              className="inline-flex cursor-pointer items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            >
+              {showMoreDetails ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+              <span>More details (optional)</span>
+            </button>
+
+            {showMoreDetails && (
+              <div className="mt-4 space-y-5">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="exp-location" className={LABEL_CLASS}>
+                      Location
+                    </label>
+                    <input
+                      id="exp-location"
+                      type="text"
+                      maxLength={200}
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      placeholder="e.g., Bengaluru, India"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="exp-url" className={LABEL_CLASS}>
+                      Organization URL
+                    </label>
+                    <input
+                      id="exp-url"
+                      type="url"
+                      maxLength={512}
+                      value={organizationUrl}
+                      onChange={(e) => setOrganizationUrl(e.target.value)}
+                      placeholder="https://company.com"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={isRemote}
+                      onChange={(e) => setIsRemote(e.target.checked)}
+                      className="h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
+                    />
+                    <span>Remote role</span>
+                  </label>
+                </div>
+
+                <div>
+                  <label htmlFor="exp-description" className={LABEL_CLASS}>
+                    Description
+                  </label>
+                  <textarea
+                    id="exp-description"
+                    rows={3}
+                    maxLength={5000}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Summarize your responsibilities, scope, and impact..."
+                    className="w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="exp-highlight-draft" className={LABEL_CLASS}>
+                    Key Highlights ({highlights.length}/15)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="exp-highlight-draft"
+                      type="text"
+                      maxLength={300}
+                      value={highlightDraft}
+                      onChange={(e) => setHighlightDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addHighlight();
+                        }
+                      }}
+                      placeholder="e.g., Reduced API p95 latency by 35%"
+                      className={INPUT_CLASS}
+                    />
+                    <PillButton
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={addHighlight}
+                      disabled={!highlightDraft.trim() || highlights.length >= 15}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add
+                    </PillButton>
+                  </div>
+                  {highlights.length > 0 && (
+                    <ul className="mt-2.5 space-y-1.5">
+                      {highlights.map((item, idx) => (
+                        <li
+                          key={`${idx}-${item}`}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                        >
+                          <span className="min-w-0 flex-1 break-words">{item}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setHighlights((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`Remove highlight ${idx + 1}`}
+                            className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger-text)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div>
+                  <p className={LABEL_CLASS}>Linked Skills</p>
+                  {loadingSkills ? (
+                    <p className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading skills…
+                    </p>
+                  ) : availableSkills.length === 0 ? (
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      No workspace skills added yet. You can create skills in the Skills page anytime.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableSkills.map((skill) => {
+                        const selected = selectedSkillIds.includes(skill.id);
+                        return (
+                          <button
+                            key={skill.id}
+                            type="button"
+                            onClick={() => toggleSkill(skill.id)}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors ${
+                              selected
+                                ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {selected && <Check className="h-3 w-3" />}
+                            {skill.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <EvidenceDocumentPicker
+                  mode="multiple"
+                  selectedIds={selectedDocIds}
+                  onChange={setSelectedDocIds}
+                  defaultUploadCategory="other"
+                  defaultUploadDestination="experience"
+                  pendingFile={pendingDocFile}
+                  onPendingFileChange={setPendingDocFile}
+                  disabled={saving}
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">

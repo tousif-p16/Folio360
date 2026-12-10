@@ -5,7 +5,9 @@ import {
   Check,
   Download,
   ExternalLink,
+  Globe,
   Loader2,
+  Lock,
   Pencil,
   RefreshCw,
   Sparkles,
@@ -96,8 +98,8 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
   const [category, setCategory] = useState<DocumentCategory>('other');
   const [uploadDestination, setUploadDestination] =
     useState<DocumentUploadDestination>('document_vault');
+  const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [notes, setNotes] = useState('');
-  const [showInEducation, setShowInEducation] = useState(true);
 
   const [saving, setSaving] = useState(false);
   const [rescanning, setRescanning] = useState(false);
@@ -118,8 +120,8 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
     setTitle(doc.title);
     setCategory(doc.category);
     setUploadDestination(doc.upload_destination ?? 'document_vault');
+    setVisibility(doc.visibility ?? 'private');
     setNotes(doc.notes ?? '');
-    setShowInEducation(doc.show_in_education);
     setDeleteStep('idle');
     setLinkedCount(doc.attached_to.length);
     setActionError(null);
@@ -247,20 +249,20 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
       title?: string;
       category?: DocumentCategory;
       upload_destination?: DocumentUploadDestination;
+      visibility?: 'private' | 'public';
       notes?: string | null;
-      show_in_education?: boolean;
     } = {};
     if (trimmedTitle !== doc.title) patchPayload.title = trimmedTitle;
     if (category !== doc.category) patchPayload.category = category;
     if (uploadDestination !== (doc.upload_destination ?? 'document_vault')) {
       patchPayload.upload_destination = uploadDestination;
     }
+    if (visibility !== (doc.visibility ?? 'private')) {
+      patchPayload.visibility = visibility;
+    }
     const normalizedNotes = notes.trim() || null;
     if (normalizedNotes !== (doc.notes ?? null)) {
       patchPayload.notes = normalizedNotes;
-    }
-    if (showInEducation !== doc.show_in_education) {
-      patchPayload.show_in_education = showInEducation;
     }
 
     if (Object.keys(patchPayload).length === 0) {
@@ -279,6 +281,27 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
         err instanceof ApiClientError
           ? err.message
           : 'Unable to update document metadata.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSetVisibility = async (nextVisibility: 'private' | 'public') => {
+    if (busy || (doc.visibility ?? 'private') === nextVisibility) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const updated = await documentsService.update(doc.id, {
+        visibility: nextVisibility,
+      });
+      setVisibility(updated.visibility ?? nextVisibility);
+      onUpdated(updated);
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to update document visibility.',
       );
     } finally {
       setSaving(false);
@@ -316,7 +339,7 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-[2px]"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget && !busy) {
@@ -328,7 +351,7 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="document-details-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] shadow-2xl"
+        className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-5">
           <div className="min-w-0 flex-1">
@@ -367,23 +390,25 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
             </div>
           )}
 
-          {/* Stage 5 Security / Validation Status Box */}
-          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 p-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                Validation &amp; Scan Status
-              </span>
-              <DocumentStatusBadge status={doc.processing_status} />
-            </div>
-            <p className="mt-2 text-[var(--text-secondary)]">
-              {statusMeta.description}
-            </p>
-            {failureMsg && (
-              <p className="mt-2 font-medium text-[var(--danger-text)]">
-                Reason: {failureMsg}
+          {/* Only show status box when document is still scanning or needs attention */}
+          {!ready && (
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                  Validation &amp; Scan Status
+                </span>
+                <DocumentStatusBadge status={doc.processing_status} />
+              </div>
+              <p className="mt-2 text-[var(--text-secondary)]">
+                {statusMeta.description}
               </p>
-            )}
-          </div>
+              {failureMsg && (
+                <p className="mt-2 font-medium text-[var(--danger-text)]">
+                  Reason: {failureMsg}
+                </p>
+              )}
+            </div>
+          )}
 
           {editing ? (
             <form onSubmit={handleSaveMetadata} className="space-y-4">
@@ -442,6 +467,35 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                     ))}
                   </select>
                 </div>
+                <div>
+                  <span className={LABEL_CLASS}>Visibility</span>
+                  <div className="inline-flex rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-0.5">
+                    {(['private', 'public'] as const).map((option) => {
+                      const active = visibility === option;
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          disabled={saving}
+                          aria-pressed={active}
+                          onClick={() => setVisibility(option)}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-[0.06em] transition-colors ${
+                            active
+                              ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {option === 'public' ? (
+                            <Globe className="h-3 w-3" />
+                          ) : (
+                            <Lock className="h-3 w-3" />
+                          )}
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div>
@@ -459,24 +513,6 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                 />
               </div>
 
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/35 px-3.5 py-2.5 text-xs">
-                <input
-                  type="checkbox"
-                  checked={showInEducation}
-                  onChange={(e) => setShowInEducation(e.target.checked)}
-                  disabled={saving}
-                  className="mt-0.5 h-3.5 w-3.5 rounded border-[var(--border-medium)] accent-[var(--accent)]"
-                />
-                <div>
-                  <p className="font-medium text-[var(--text-primary)]">
-                    Show in my private Education workspace
-                  </p>
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    Controls visibility in your private Education tab only. Does not share publicly.
-                  </p>
-                </div>
-              </label>
-
               <div className="flex items-center justify-end gap-2">
                 <PillButton
                   variant="secondary"
@@ -487,8 +523,8 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                     setTitle(doc.title);
                     setCategory(doc.category);
                     setUploadDestination(doc.upload_destination ?? 'document_vault');
+                    setVisibility(doc.visibility ?? 'private');
                     setNotes(doc.notes ?? '');
-                    setShowInEducation(doc.show_in_education);
                   }}
                 >
                   Cancel
@@ -503,39 +539,59 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
             <div className="space-y-4 text-sm">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <p className={LABEL_CLASS}>Original Filename</p>
+                  <p className={LABEL_CLASS}>File Name</p>
                   <p className="truncate text-[var(--text-primary)]">
                     {doc.original_filename}
                   </p>
                 </div>
                 <div>
-                  <p className={LABEL_CLASS}>Size &amp; Type</p>
+                  <p className={LABEL_CLASS}>Size &amp; Format</p>
                   <p className="text-[var(--text-primary)]">
-                    {formatFileSize(doc.size_bytes)} · {doc.mime_type}
+                    {formatFileSize(doc.size_bytes)} · {formatMimeLabel(doc.mime_type)}
                     {doc.page_count ? ` (${doc.page_count} pp.)` : ''}
                   </p>
                 </div>
                 <div>
                   <p className={LABEL_CLASS}>Uploaded</p>
                   <p className="text-[var(--text-primary)]">
-                    {new Date(doc.uploaded_at).toLocaleString()}
+                    {new Date(doc.uploaded_at).toLocaleDateString('en-GB', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
                   </p>
                 </div>
                 <div>
-                  <p className={LABEL_CLASS}>Education Workspace Visibility</p>
-                  <p className="text-[var(--text-primary)]">
-                    {doc.show_in_education
-                      ? 'Shown in private Education tab'
-                      : 'Hidden from Education tab'}
-                  </p>
+                  <p className={LABEL_CLASS}>Visibility</p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-0.5">
+                      {(['private', 'public'] as const).map((option) => {
+                        const active = (doc.visibility ?? 'private') === option;
+                        return (
+                          <button
+                            key={option}
+                            type="button"
+                            disabled={busy}
+                            aria-pressed={active}
+                            onClick={() => void handleSetVisibility(option)}
+                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-[0.06em] transition-colors ${
+                              active
+                                ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {option === 'public' ? (
+                              <Globe className="h-3 w-3" />
+                            ) : (
+                              <Lock className="h-3 w-3" />
+                            )}
+                            {option}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
-              </div>
-
-              <div>
-                <p className={LABEL_CLASS}>SHA-256 Checksum</p>
-                <p className="break-all font-mono text-[11px] text-[var(--text-secondary)]">
-                  {doc.sha256}
-                </p>
               </div>
 
               {doc.notes && (
@@ -547,13 +603,9 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                 </div>
               )}
 
-              <div>
-                <p className={LABEL_CLASS}>Linked Records</p>
-                {doc.attached_to.length === 0 ? (
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Not currently attached to any Education record.
-                  </p>
-                ) : (
+              {doc.attached_to.length > 0 && (
+                <div>
+                  <p className={LABEL_CLASS}>Linked Records</p>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {doc.attached_to.map((item) => (
                       <span
@@ -564,8 +616,8 @@ export const DocumentDetailsModal: React.FC<DocumentDetailsModalProps> = ({
                       </span>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 

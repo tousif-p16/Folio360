@@ -850,6 +850,7 @@ export interface Document {
   original_filename: string;
   category: DocumentCategory;
   upload_destination?: DocumentUploadDestination;
+  visibility?: 'private' | 'public';
   mime_type: DocumentMimeType;
   size_bytes: number;
   page_count: number | null;
@@ -1306,6 +1307,23 @@ export interface ResumeAiGenerateResponse {
   saved_resume?: Resume | null;
 }
 
+export interface ResumeExtractedDocumentEntry {
+  document_id: UUID;
+  document_title: string;
+  category: DocumentCategory;
+  target_section: 'certificates' | 'education' | 'experience' | 'projects' | 'achievements';
+  title: string;
+  subtitle: string | null;
+  date: string | null;
+  description: string | null;
+  bullets: string[];
+  tags: string[];
+}
+
+export interface ResumeDocumentExtractResponse {
+  items: ResumeExtractedDocumentEntry[];
+}
+
 export interface JobAnalysis {
   analysis_id: UUID;
   title: string | null;
@@ -1370,6 +1388,17 @@ export interface PublicProfileCard {
   headline: string | null;
   avatar_url: string | null;
   top_skills: string[];
+}
+
+export interface PublicProfileDocument {
+  id: UUID;
+  title: string;
+  category: DocumentCategory;
+  upload_destination?: DocumentUploadDestination;
+  mime_type: DocumentMimeType;
+  size_bytes: number;
+  uploaded_at: Timestamp;
+  content_url: string;
 }
 
 export interface PublicProfile {
@@ -1445,6 +1474,7 @@ export interface PublicProfile {
       verification_url?: string | null;
       verification_status: string;
       featured?: boolean;
+      document?: PublicProfileDocument | null;
     }[];
     experience?: {
       type: string;
@@ -1469,6 +1499,7 @@ export interface PublicProfile {
       description?: string | null;
       featured?: boolean;
     }[];
+    documents?: PublicProfileDocument[];
   };
 }
 

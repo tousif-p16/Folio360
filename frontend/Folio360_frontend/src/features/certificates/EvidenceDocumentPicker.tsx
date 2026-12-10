@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, FileText, Loader2, Upload } from 'lucide-react';
+import { Check, FileText, Loader2, Upload, X } from 'lucide-react';
 import {
   DocumentStatusBadge,
   isDocumentReady,
@@ -8,15 +8,19 @@ import {
   DocumentUploadWidget,
   formatDocumentCategory,
   formatFileSize,
+  validateUploadFile,
 } from '@/features/documents/DocumentUploadWidget';
 import { documentsService } from '@/services/api';
-import type { Document, DocumentCategory, UUID } from '@/types/api';
+import type { Document, DocumentCategory, DocumentUploadDestination, UUID } from '@/types/api';
 
 interface EvidenceDocumentPickerProps {
   mode: 'single' | 'multiple';
   selectedIds: UUID[];
   onChange: (nextIds: UUID[]) => void;
   defaultUploadCategory?: DocumentCategory;
+  defaultUploadDestination?: DocumentUploadDestination;
+  pendingFile?: File | null;
+  onPendingFileChange?: (file: File | null) => void;
   disabled?: boolean;
 }
 
@@ -25,11 +29,15 @@ export const EvidenceDocumentPicker: React.FC<EvidenceDocumentPickerProps> = ({
   selectedIds,
   onChange,
   defaultUploadCategory = 'certificate',
+  defaultUploadDestination = 'document_vault',
+  pendingFile = null,
+  onPendingFileChange,
   disabled = false,
 }) => {
   const [docs, setDocs] = useState<Document[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [showUpload, setShowUpload] = useState(false);
 
   const loadDocuments = useCallback(async () => {
@@ -101,14 +109,68 @@ export const EvidenceDocumentPicker: React.FC<EvidenceDocumentPickerProps> = ({
 
       {showUpload && (
         <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3">
-          <DocumentUploadWidget
-            compact
-            defaultCategory={defaultUploadCategory}
-            showNotes={false}
-            showEducationToggle={false}
-            submitLabel="Upload to Vault"
-            onUploaded={handleUploaded}
-          />
+          {onPendingFileChange ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  disabled={disabled}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null;
+                    setFileError(null);
+                    if (!file) {
+                      onPendingFileChange(null);
+                      return;
+                    }
+                    const validationErr = validateUploadFile(file);
+                    if (validationErr) {
+                      setFileError(validationErr);
+                      onPendingFileChange(null);
+                      return;
+                    }
+                    onPendingFileChange(file);
+                  }}
+                  className="block h-10 flex-1 cursor-pointer rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] file:mr-2.5 file:cursor-pointer file:rounded-full file:border file:border-[var(--border-medium)] file:bg-[var(--bg-secondary)] file:px-3 file:py-1 file:text-xs file:font-medium file:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                />
+                {pendingFile && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onPendingFileChange(null)}
+                    aria-label="Clear selected file"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {fileError && (
+                <p className="text-xs text-[var(--danger-text)]">{fileError}</p>
+              )}
+              {pendingFile ? (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Selected <strong className="text-[var(--text-primary)]">{pendingFile.name}</strong> ({formatFileSize(pendingFile.size)}) — it will upload to your Document Vault and attach automatically when you save.
+                </p>
+              ) : (
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Accepted: PDF, JPEG, or PNG (max 10 MB). Uses this entry&apos;s title and visibility.
+                </p>
+              )}
+            </div>
+          ) : (
+            <DocumentUploadWidget
+              compact
+              defaultCategory={defaultUploadCategory}
+              defaultDestination={defaultUploadDestination}
+              hideDestinationSelector
+              showCategorySelector
+              showNotes={false}
+              showVisibilityToggle
+              submitLabel="Upload to Vault"
+              onUploaded={handleUploaded}
+            />
+          )}
         </div>
       )}
 

@@ -41,6 +41,7 @@ import {
   DOCUMENT_CATEGORY_OPTIONS,
   DOCUMENT_UPLOAD_DESTINATION_OPTIONS,
   DocumentUploadWidget,
+  DocumentVisibilityPill,
   formatDocumentCategory,
   formatFileSize,
   formatUploadDestination,
@@ -302,6 +303,35 @@ export const DocumentVaultPage: React.FC = () => {
     }
   };
 
+  const handleToggleVisibility = async (doc: Document) => {
+    if (busyDocId) return;
+    const nextVisibility = doc.visibility === 'public' ? 'private' : 'public';
+    setBusyDocId(doc.id);
+    setBanner(null);
+    try {
+      const updated = await documentsService.update(doc.id, {
+        visibility: nextVisibility,
+      });
+      setDocuments((prev) =>
+        prev.map((item) => (item.id === doc.id ? updated : item)),
+      );
+      setBanner({
+        tone: 'success',
+        message: `"${updated.title}" is now ${nextVisibility === 'public' ? 'Public (visible on your public profile)' : 'Private'}.`,
+      });
+    } catch (err) {
+      setBanner({
+        tone: 'error',
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : 'Unable to update document visibility right now.',
+      });
+    } finally {
+      setBusyDocId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-8 pb-12 sm:px-6">
@@ -419,12 +449,12 @@ export const DocumentVaultPage: React.FC = () => {
           className="rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-5"
         >
           <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-            Upload Private Document
+            Upload Document
           </p>
           <DocumentUploadWidget
             categories={categories}
             showNotes
-            showEducationToggle
+            showVisibilityToggle
             showAiSortOption
             onAiSortBatchStarted={() => setUploadOpen(false)}
             onUploaded={(doc) => {
@@ -578,7 +608,14 @@ export const DocumentVaultPage: React.FC = () => {
                           {doc.original_filename}
                         </p>
                       </div>
-                      <DocumentStatusBadge status={doc.processing_status} />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <DocumentVisibilityPill
+                          visibility={doc.visibility}
+                          disabled={isBusy}
+                          onToggle={() => void handleToggleVisibility(doc)}
+                        />
+                        <DocumentStatusBadge status={doc.processing_status} />
+                      </div>
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">

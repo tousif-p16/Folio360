@@ -12,7 +12,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Star,
   Trash2,
 } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/design/components/EditorialStates';
@@ -22,7 +21,10 @@ import { useAiSortNotification } from '@/features/documents/AiSortNotificationCo
 import { useNotifications } from '@/features/notifications/NotificationContext';
 import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
 import { DocumentStatusBadge } from '@/features/documents/DocumentStatusBadge';
-import { DOCUMENT_CATEGORY_OPTIONS } from '@/features/documents/DocumentUploadWidget';
+import {
+  DOCUMENT_CATEGORY_OPTIONS,
+  DocumentVisibilityPill,
+} from '@/features/documents/DocumentUploadWidget';
 import { documentsService, experienceService } from '@/services/api';
 import type { ApiClientError } from '@/services/http';
 import type {
@@ -44,7 +46,7 @@ import {
 } from './experienceHelpers';
 
 type VisibilityFilter = 'all' | 'public' | 'private';
-type SortMode = 'featured' | 'newest' | 'role';
+type SortMode = 'newest' | 'role';
 type ViewMode = 'timeline' | 'grid';
 
 export const ExperiencePage: React.FC = () => {
@@ -59,7 +61,7 @@ export const ExperiencePage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<ExperienceType | 'all'>('all');
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilter>('all');
-  const [sortMode, setSortMode] = useState<SortMode>('featured');
+  const [sortMode, setSortMode] = useState<SortMode>('newest');
   const [viewMode, setViewMode] = useState<ViewMode>('timeline');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -148,15 +150,17 @@ export const ExperiencePage: React.FC = () => {
       total: experiences.length + unlinkedExpDocs.length,
       current: experiences.filter((exp) => exp.is_current).length,
       publicCount: experiences.filter((exp) => exp.visibility === 'public').length,
-      featuredCount: experiences.filter((exp) => exp.featured).length,
     }),
     [experiences, unlinkedExpDocs.length],
   );
 
   const filteredExpDocs = useMemo(() => {
-    if (typeFilter !== 'all' || visibilityFilter === 'public') return [];
+    if (typeFilter !== 'all') return [];
     const q = searchQuery.trim().toLowerCase();
     const list = unlinkedExpDocs.filter((doc) => {
+      if (visibilityFilter !== 'all' && (doc.visibility ?? 'private') !== visibilityFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         doc.title.toLowerCase().includes(q) ||
@@ -193,12 +197,8 @@ export const ExperiencePage: React.FC = () => {
       if (sortMode === 'role') {
         return a.role.localeCompare(b.role);
       }
-      if (sortMode === 'featured') {
-        const featDiff = Number(Boolean(b.featured)) - Number(Boolean(a.featured));
-        if (featDiff !== 0) return featDiff;
-        const currentDiff = Number(Boolean(b.is_current)) - Number(Boolean(a.is_current));
-        if (currentDiff !== 0) return currentDiff;
-      }
+      const currentDiff = Number(Boolean(b.is_current)) - Number(Boolean(a.is_current));
+      if (currentDiff !== 0) return currentDiff;
       return b.start_date.localeCompare(a.start_date);
     });
     return list;
@@ -236,26 +236,6 @@ export const ExperiencePage: React.FC = () => {
       setActionBanner({
         tone: 'error',
         message: apiErr?.message || 'Failed to update visibility.',
-      });
-    } finally {
-      setTogglingId(null);
-    }
-  };
-
-  const handleToggleFeatured = async (item: Experience) => {
-    if (togglingId) return;
-    const nextFeatured = !item.featured;
-    setTogglingId(item.id);
-    setActionBanner(null);
-    try {
-      const updated = await experienceService.update(item.id, { featured: nextFeatured });
-      setExperiences((prev) => prev.map((row) => (row.id === item.id ? updated : row)));
-      if (detailsItem?.id === item.id) setDetailsItem(updated);
-    } catch (err) {
-      const apiErr = err as ApiClientError;
-      setActionBanner({
-        tone: 'error',
-        message: apiErr?.message || 'Failed to update featured status.',
       });
     } finally {
       setTogglingId(null);
@@ -350,11 +330,6 @@ export const ExperiencePage: React.FC = () => {
               {exp.is_current && (
                 <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-emerald-700 dark:text-emerald-300">
                   Current
-                </span>
-              )}
-              {exp.featured && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-amber-600 dark:text-amber-300">
-                  <Star className="h-3 w-3 fill-current" /> Featured
                 </span>
               )}
               <button
@@ -503,19 +478,6 @@ export const ExperiencePage: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={isToggling}
-                onClick={() => void handleToggleFeatured(exp)}
-                title={exp.featured ? 'Remove featured pin' : 'Feature on top'}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-                  exp.featured
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300'
-                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Star className={`h-3.5 w-3.5 ${exp.featured ? 'fill-current' : ''}`} />
-              </button>
-              <button
-                type="button"
                 onClick={() => {
                   setEditingItem(exp);
                   setModalOpen(true);
@@ -560,6 +522,28 @@ export const ExperiencePage: React.FC = () => {
                 <Briefcase className="h-3 w-3" />
                 Experience
               </span>
+              <DocumentVisibilityPill
+                visibility={doc.visibility}
+                onToggle={() => {
+                  const next = doc.visibility === 'public' ? 'private' : 'public';
+                  void documentsService
+                    .update(doc.id, { visibility: next })
+                    .then((updated) => {
+                      setExpDocs((prev) =>
+                        prev.map((item) => (item.id === doc.id ? updated : item)),
+                      );
+                    })
+                    .catch((err) => {
+                      setActionBanner({
+                        tone: 'error',
+                        message:
+                          err instanceof Error
+                            ? err.message
+                            : 'Unable to update document visibility.',
+                      });
+                    });
+                }}
+              />
               <DocumentStatusBadge status={doc.processing_status} />
             </div>
 
@@ -675,7 +659,6 @@ export const ExperiencePage: React.FC = () => {
             <span>{counts.total} Total</span>
             <span>{counts.current} Current</span>
             <span>{counts.publicCount} Public</span>
-            <span>{counts.featuredCount} Featured</span>
           </div>
         </div>
 
@@ -758,7 +741,6 @@ export const ExperiencePage: React.FC = () => {
             onChange={(e) => setSortMode(e.target.value as SortMode)}
             className="h-9 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
           >
-            <option value="featured">Featured & current</option>
             <option value="newest">Newest first</option>
             <option value="role">Role (A–Z)</option>
           </select>
@@ -845,9 +827,7 @@ export const ExperiencePage: React.FC = () => {
                   className={`absolute top-6 -left-[21px] h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-main)] ${
                     exp.is_current
                       ? 'bg-emerald-500'
-                      : exp.featured
-                        ? 'bg-[var(--accent)]'
-                        : 'bg-[var(--border-medium)]'
+                      : 'bg-[var(--border-medium)]'
                   }`}
                 />
                 {renderCard(exp)}

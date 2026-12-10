@@ -14,6 +14,7 @@ import type {
   ResumeAiGenerateResponse,
   ResumeContextResponse,
   ResumeCreate,
+  ResumeDocumentExtractResponse,
   ResumeJobAnalyzeRequest,
   ResumeJobAnalyzeResponse,
   ResumeSummary,
@@ -110,5 +111,11 @@ export const resumesService = {
 
   generateTailored(payload: AiGenerateRequest): Promise<AiDraft> {
     return httpClient.post<AiDraft>('/resumes/ai/generate', payload);
+  },
+
+  extractDocuments(documentIds: UUID[]): Promise<ResumeDocumentExtractResponse> {
+    return httpClient.post<ResumeDocumentExtractResponse>('/resumes/extract-documents', {
+      document_ids: documentIds,
+    });
   },
 };

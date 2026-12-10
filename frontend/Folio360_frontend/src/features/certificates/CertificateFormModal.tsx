@@ -1,7 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Check, Globe, Loader2, Lock, Star, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Globe,
+  Loader2,
+  Lock,
+  Star,
+  X,
+} from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
-import { certificatesService, skillsService } from '@/services/api';
+import { certificatesService, documentsService, skillsService } from '@/services/api';
 import type { SkillRecord } from '@/services/api/skills.service';
 import type {
   Certificate,
@@ -50,6 +60,8 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [pendingDocFile, setPendingDocFile] = useState<File | null>(null);
 
   const isEditing = Boolean(editingCertificate);
 
@@ -68,6 +80,16 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
       setVisibility(editingCertificate.visibility ?? 'private');
       setFeatured(Boolean(editingCertificate.featured));
       setOrder(editingCertificate.order ?? 0);
+      setShowMoreDetails(
+        Boolean(
+          editingCertificate.expiry_date ||
+            editingCertificate.credential_id ||
+            editingCertificate.verification_url ||
+            (editingCertificate.skills?.length ?? 0) > 0 ||
+            editingCertificate.featured ||
+            (editingCertificate.order ?? 0) > 0,
+        ),
+      );
     } else {
       setName('');
       setIssuer('');
@@ -81,10 +103,12 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
       setVisibility('private');
       setFeatured(false);
       setOrder(0);
+      setShowMoreDetails(false);
     }
     setFieldError(null);
     setSubmitError(null);
     setSaving(false);
+    setPendingDocFile(null);
   }, [open, editingCertificate]);
 
   useEffect(() => {
@@ -141,10 +165,12 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
       return;
     }
     if (issueDate && expiryDate && expiryDate < issueDate) {
+      setShowMoreDetails(true);
       setFieldError('Expiry date cannot be earlier than issue date.');
       return;
     }
     if (trimmedUrl && !/^https?:\/\//i.test(trimmedUrl)) {
+      setShowMoreDetails(true);
       setFieldError('Verification URL must start with http:// or https://.');
       return;
     }
@@ -153,22 +179,41 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
     setFieldError(null);
     setSubmitError(null);
 
-    const payload: CertificateCreate = {
-      name: trimmedName,
-      issuer: trimmedIssuer,
-      category,
-      issue_date: issueDate || null,
-      expiry_date: expiryDate || null,
-      credential_id: credentialId.trim() || null,
-      verification_url: trimmedUrl || null,
-      document_id: selectedDocIds[0] ?? null,
-      skill_ids: selectedSkillIds,
-      featured,
-      order: Number.isFinite(order) && order >= 0 ? order : 0,
-      visibility,
-    };
-
     try {
+      let attachedDocId: UUID | null = selectedDocIds[0] ?? null;
+      if (pendingDocFile) {
+        const upRes = await documentsService.upload(pendingDocFile, {
+          title: trimmedName,
+          category: 'certificate',
+          upload_destination: 'certificates',
+          visibility,
+        });
+        if (upRes.document.processing_status === 'rejected' || upRes.document.processing_status === 'scan_failed') {
+          setSubmitError(
+            upRes.document.failure_reason ||
+              'Uploaded document did not pass security validation.',
+          );
+          setSaving(false);
+          return;
+        }
+        attachedDocId = upRes.document.id;
+      }
+
+      const payload: CertificateCreate = {
+        name: trimmedName,
+        issuer: trimmedIssuer,
+        category,
+        issue_date: issueDate || null,
+        expiry_date: expiryDate || null,
+        credential_id: credentialId.trim() || null,
+        verification_url: trimmedUrl || null,
+        document_id: attachedDocId,
+        skill_ids: selectedSkillIds,
+        featured,
+        order: Number.isFinite(order) && order >= 0 ? order : 0,
+        visibility,
+      };
+
       const saved = editingCertificate
         ? await certificatesService.update(editingCertificate.id, payload)
         : await certificatesService.create(payload);
@@ -185,7 +230,7 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-[2px]"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
@@ -195,7 +240,7 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="certificate-modal-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
+        className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
           <div>
@@ -292,7 +337,7 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
 
               <div>
                 <label htmlFor="cert-issue-date" className={LABEL_CLASS}>
-                  Issue Date
+                  Issue Date (Optional)
                 </label>
                 <input
                   id="cert-issue-date"
@@ -303,52 +348,6 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
                   className={INPUT_CLASS}
                 />
               </div>
-
-              <div>
-                <label htmlFor="cert-expiry-date" className={LABEL_CLASS}>
-                  Expiry Date (Optional)
-                </label>
-                <input
-                  id="cert-expiry-date"
-                  type="date"
-                  disabled={saving}
-                  value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cert-credential-id" className={LABEL_CLASS}>
-                  Credential ID (Optional)
-                </label>
-                <input
-                  id="cert-credential-id"
-                  type="text"
-                  maxLength={120}
-                  disabled={saving}
-                  value={credentialId}
-                  onChange={(e) => setCredentialId(e.target.value)}
-                  placeholder="e.g., CERT-2026-9842"
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cert-verification-url" className={LABEL_CLASS}>
-                  Verification URL (Optional)
-                </label>
-                <input
-                  id="cert-verification-url"
-                  type="url"
-                  maxLength={512}
-                  disabled={saving}
-                  value={verificationUrl}
-                  onChange={(e) => setVerificationUrl(e.target.value)}
-                  placeholder="https://..."
-                  className={INPUT_CLASS}
-                />
-              </div>
             </div>
 
             <EvidenceDocumentPicker
@@ -356,107 +355,187 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
               selectedIds={selectedDocIds}
               onChange={setSelectedDocIds}
               defaultUploadCategory="certificate"
+              defaultUploadDestination="certificates"
+              pendingFile={pendingDocFile}
+              onPendingFileChange={setPendingDocFile}
               disabled={saving}
             />
 
-            {/* Linked Skills */}
-            <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/70 p-4">
-              <p className={LABEL_CLASS}>Linked Skills (Optional)</p>
-              {loadingSkills ? (
-                <p className="text-xs text-[var(--text-secondary)]">Loading skills…</p>
-              ) : availableSkills.length === 0 ? (
-                <p className="text-xs text-[var(--text-secondary)]">
-                  No skills added yet. Add skills on the Skills page to tag them here.
-                </p>
-              ) : (
-                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-                  {availableSkills.map((skill) => {
-                    const active = selectedSkillIds.includes(skill.id);
-                    return (
-                      <button
-                        key={skill.id}
-                        type="button"
-                        disabled={saving}
-                        onClick={() => toggleSkill(skill.id)}
-                        className={`cursor-pointer rounded-full border px-3 py-1 text-xs transition-colors ${
-                          active
-                            ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--accent)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {skill.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Visibility, Featured, Order */}
-            <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/70 p-4 sm:grid-cols-3">
+            {/* Visibility */}
+            <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/70 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <span className={LABEL_CLASS}>Visibility</span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => setVisibility('private')}
-                    className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs ${
-                      visibility === 'private'
-                        ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--text-primary)]'
-                        : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Lock className="h-3.5 w-3.5" />
-                    Private
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => setVisibility('public')}
-                    className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs ${
-                      visibility === 'public'
-                        ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--text-primary)]'
-                        : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Globe className="h-3.5 w-3.5" />
-                    Public
-                  </button>
-                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {visibility === 'public'
+                    ? 'Visible on your public Folio360 profile.'
+                    : 'Private to your workspace.'}
+                </p>
               </div>
-
-              <div>
-                <span className={LABEL_CLASS}>Featured</span>
+              <div className="flex gap-2 sm:w-56">
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => setFeatured((prev) => !prev)}
-                  className={`inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs ${
-                    featured
-                      ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--accent)]'
+                  onClick={() => setVisibility('private')}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs ${
+                    visibility === 'private'
+                      ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  <Star className={`h-3.5 w-3.5 ${featured ? 'fill-current' : ''}`} />
-                  {featured ? 'Featured' : 'Standard'}
+                  <Lock className="h-3.5 w-3.5" />
+                  Private
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setVisibility('public')}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs ${
+                    visibility === 'public'
+                      ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  Public
                 </button>
               </div>
+            </div>
 
-              <div>
-                <label htmlFor="cert-order" className={LABEL_CLASS}>
-                  Display Order
-                </label>
-                <input
-                  id="cert-order"
-                  type="number"
-                  min={0}
-                  disabled={saving}
-                  value={order}
-                  onChange={(e) => setOrder(Math.max(0, Number(e.target.value) || 0))}
-                  className={INPUT_CLASS}
-                />
-              </div>
+            {/* Collapsible Optional Details */}
+            <div className="border-t border-[var(--border-subtle)] pt-3">
+              <button
+                type="button"
+                aria-expanded={showMoreDetails}
+                onClick={() => setShowMoreDetails((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                {showMoreDetails ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>More details (optional)</span>
+              </button>
+
+              {showMoreDetails && (
+                <div className="mt-4 space-y-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="cert-expiry-date" className={LABEL_CLASS}>
+                        Expiry Date
+                      </label>
+                      <input
+                        id="cert-expiry-date"
+                        type="date"
+                        disabled={saving}
+                        value={expiryDate}
+                        onChange={(e) => setExpiryDate(e.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="cert-credential-id" className={LABEL_CLASS}>
+                        Credential ID
+                      </label>
+                      <input
+                        id="cert-credential-id"
+                        type="text"
+                        maxLength={120}
+                        disabled={saving}
+                        value={credentialId}
+                        onChange={(e) => setCredentialId(e.target.value)}
+                        placeholder="e.g., CERT-2026-9842"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label htmlFor="cert-verification-url" className={LABEL_CLASS}>
+                        Verification URL
+                      </label>
+                      <input
+                        id="cert-verification-url"
+                        type="url"
+                        maxLength={512}
+                        disabled={saving}
+                        value={verificationUrl}
+                        onChange={(e) => setVerificationUrl(e.target.value)}
+                        placeholder="https://..."
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Linked Skills */}
+                  <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/70 p-4">
+                    <p className={LABEL_CLASS}>Linked Skills</p>
+                    {loadingSkills ? (
+                      <p className="text-xs text-[var(--text-secondary)]">Loading skills…</p>
+                    ) : availableSkills.length === 0 ? (
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        No skills added yet. Add skills on the Skills page to tag them here.
+                      </p>
+                    ) : (
+                      <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                        {availableSkills.map((skill) => {
+                          const active = selectedSkillIds.includes(skill.id);
+                          return (
+                            <button
+                              key={skill.id}
+                              type="button"
+                              disabled={saving}
+                              onClick={() => toggleSkill(skill.id)}
+                              className={`cursor-pointer rounded-full border px-3 py-1 text-xs transition-colors ${
+                                active
+                                  ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--accent)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {skill.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Featured & Display Order */}
+                  <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)]/70 p-4 sm:grid-cols-2">
+                    <div>
+                      <span className={LABEL_CLASS}>Featured</span>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => setFeatured((prev) => !prev)}
+                        className={`inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs ${
+                          featured
+                            ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)] text-[var(--accent)]'
+                            : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <Star className={`h-3.5 w-3.5 ${featured ? 'fill-current' : ''}`} />
+                        {featured ? 'Featured' : 'Standard'}
+                      </button>
+                    </div>
+
+                    <div>
+                      <label htmlFor="cert-order" className={LABEL_CLASS}>
+                        Display Order
+                      </label>
+                      <input
+                        id="cert-order"
+                        type="number"
+                        min={0}
+                        disabled={saving}
+                        value={order}
+                        onChange={(e) => setOrder(Math.max(0, Number(e.target.value) || 0))}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

@@ -734,9 +734,9 @@ export function evaluateResumeQuality(
   let tier: QualityTier;
   if (!hasSufficientContent || boundedScore === 0) {
     tier = 'Insufficient Content';
-  } else if (boundedScore >= 85) {
+  } else if (boundedScore >= 85 && expAndProjCount >= 1) {
     tier = 'Excellent';
-  } else if (boundedScore >= 60) {
+  } else if (boundedScore >= 65 && expAndProjCount >= 1 && populatedSkills.length >= 1) {
     tier = 'Good';
   } else {
     tier = 'Needs Polish';

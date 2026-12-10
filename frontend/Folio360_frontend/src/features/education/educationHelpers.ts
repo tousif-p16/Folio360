@@ -162,39 +162,68 @@ export function validateEducationForm(values: EducationFormValues): EducationFor
   if (!values.degree.trim() || values.degree.trim().length < 2) {
     errors.degree = 'Degree or qualification is required.';
   }
-  if (!values.branch.trim() || values.branch.trim().length < 2) {
-    errors.branch = 'Field of study is required.';
-  }
-  if (!values.country.trim()) {
-    errors.country = 'Country is required.';
-  }
-  if (!values.state.trim()) {
-    errors.state = 'State or region is required.';
+  if (values.branch.trim() && values.branch.trim().length < 2) {
+    errors.branch = 'Field of study must be at least 2 characters.';
   }
 
-  const startMonth = Number(values.start_month);
-  const startYear = Number(values.start_year);
+  const hasStartMonth = values.start_month.trim().length > 0;
+  const hasStartYear = values.start_year.trim().length > 0;
+  const startMonth = hasStartMonth ? Number(values.start_month) : null;
+  const startYear = hasStartYear ? Number(values.start_year) : null;
 
-  if (!values.start_month || !Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12) {
-    errors.start_month = 'Select a start month.';
+  if (
+    startMonth !== null &&
+    (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12)
+  ) {
+    errors.start_month = 'Select a valid start month.';
   }
-  if (!values.start_year || !Number.isInteger(startYear) || startYear < 1950 || startYear > 2040) {
+  if (
+    startYear !== null &&
+    (!Number.isInteger(startYear) || startYear < 1950 || startYear > 2040)
+  ) {
     errors.start_year = 'Enter a valid start year (1950–2040).';
+  }
+  if (startMonth !== null && startYear === null) {
+    errors.start_year = 'Enter a start year when selecting a start month.';
   }
 
   if (!values.is_current) {
-    const endMonth = Number(values.end_month);
-    const endYear = Number(values.end_year);
+    const hasEndMonth = values.end_month.trim().length > 0;
+    const hasEndYear = values.end_year.trim().length > 0;
+    const endMonth = hasEndMonth ? Number(values.end_month) : null;
+    const endYear = hasEndYear ? Number(values.end_year) : null;
 
-    if (!values.end_month || !Number.isInteger(endMonth) || endMonth < 1 || endMonth > 12) {
-      errors.end_month = 'Select an end month.';
+    if (
+      endMonth !== null &&
+      (!Number.isInteger(endMonth) || endMonth < 1 || endMonth > 12)
+    ) {
+      errors.end_month = 'Select a valid end month.';
     }
-    if (!values.end_year || !Number.isInteger(endYear) || endYear < 1950 || endYear > 2045) {
+    if (
+      endYear !== null &&
+      (!Number.isInteger(endYear) || endYear < 1950 || endYear > 2045)
+    ) {
       errors.end_year = 'Enter a valid end year (1950–2045).';
     }
+    if (endMonth !== null && endYear === null) {
+      errors.end_year = 'Enter an end year when selecting an end month.';
+    }
 
-    if (!errors.start_month && !errors.start_year && !errors.end_month && !errors.end_year) {
-      if (endYear < startYear || (endYear === startYear && endMonth < startMonth)) {
+    if (
+      !errors.start_month &&
+      !errors.start_year &&
+      !errors.end_month &&
+      !errors.end_year &&
+      startYear !== null &&
+      endYear !== null
+    ) {
+      if (
+        endYear < startYear ||
+        (endYear === startYear &&
+          startMonth !== null &&
+          endMonth !== null &&
+          endMonth < startMonth)
+      ) {
         errors.date_range = 'End date cannot precede start date.';
       }
     }

@@ -162,6 +162,7 @@ export const SettingsPage: React.FC = () => {
   const [visibility, setVisibility] = useState<PublicSettings | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [securityLog, setSecurityLog] = useState<AuditEvent[]>([]);
+  const [showAllSecurityLog, setShowAllSecurityLog] = useState(false);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [githubConn, setGithubConn] = useState<GithubConnection | null>(null);
 
@@ -1268,37 +1269,52 @@ export const SettingsPage: React.FC = () => {
 
           {/* Security Audit Log */}
           <div className="mt-7 border-t border-[var(--border-subtle)] pt-5">
-            <h3 className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-              <History className="h-4 w-4 text-[var(--text-secondary)]" />
-              Security Activity Log
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+                <History className="h-4 w-4 text-[var(--text-secondary)]" />
+                Security Activity Log
+              </h3>
+              {securityLog.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSecurityLog((prev) => !prev)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--border-medium)] px-3 py-1 text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                >
+                  {showAllSecurityLog
+                    ? 'Show recent (5)'
+                    : `View all (${securityLog.length})`}
+                </button>
+              )}
+            </div>
 
             {securityLog.length === 0 ? (
               <p className="mt-3 text-xs text-[var(--text-secondary)]">
                 No security events recorded yet.
               </p>
             ) : (
-              <ul className="mt-3 divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)]">
-                {securityLog.map((ev) => (
-                  <li
-                    key={ev.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-medium text-[var(--text-primary)]">
-                        {AUDIT_ACTION_LABELS[ev.action] ?? ev.action}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-                        {[ev.device_label, ev.ip_address].filter(Boolean).join(' · ') ||
-                          'Recorded event'}
-                      </p>
-                    </div>
-                    <span className="shrink-0 font-mono text-[10px] text-[var(--text-secondary)]">
-                      {formatDateTime(ev.created_at)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="mt-3 divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)]">
+                  {(showAllSecurityLog ? securityLog : securityLog.slice(0, 5)).map((ev) => (
+                    <li
+                      key={ev.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-medium text-[var(--text-primary)]">
+                          {AUDIT_ACTION_LABELS[ev.action] ?? ev.action}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                          {[ev.device_label, ev.ip_address].filter(Boolean).join(' · ') ||
+                            'Recorded event'}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-mono text-[10px] text-[var(--text-secondary)]">
+                        {formatDateTime(ev.created_at)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         </section>

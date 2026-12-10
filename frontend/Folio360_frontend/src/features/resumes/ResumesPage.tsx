@@ -17,6 +17,7 @@ import { useNotifications } from '@/features/notifications/NotificationContext';
 import {
   achievementsService,
   certificatesService,
+  documentsService,
   educationService,
   experienceService,
   profileService,
@@ -103,6 +104,7 @@ export const ResumesPage: React.FC = () => {
         expRes,
         certRes,
         achRes,
+        docsRes,
       ] = await Promise.all([
         resumesService.list(),
         resumesService.listTemplates().catch(() => ({ items: BUILTIN_RESUME_TEMPLATES })),
@@ -113,6 +115,7 @@ export const ResumesPage: React.FC = () => {
         experienceService.list().catch(() => ({ items: [] })),
         certificatesService.list().catch(() => ({ items: [] })),
         achievementsService.list().catch(() => ({ items: [] })),
+        documentsService.list({ page: 1, page_size: 100 }).catch(() => ({ items: [] })),
       ]);
       setResumes(resumesRes.items);
       if (templatesRes.items.length > 0) {
@@ -127,6 +130,7 @@ export const ResumesPage: React.FC = () => {
         experience: expRes.items,
         certificates: certRes.items,
         achievements: achRes.items,
+        documents: docsRes.items.filter((d) => d.processing_status === 'ready'),
       });
     } catch (err) {
       setError(err as ApiClientError);

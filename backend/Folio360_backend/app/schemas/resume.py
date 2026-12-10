@@ -560,3 +560,38 @@ class ResumeAiGenerateResponse(BaseModel):
     missing_info_notices: list[str] = Field(default_factory=list)
     disclaimer: str
     saved_resume: ResumeResponse | None = None
+
+
+class ResumeDocumentExtractRequest(BaseModel):
+    """Request to extract resume-ready entries from selected uploaded documents."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_ids: list[uuid.UUID] = Field(min_length=1, max_length=25)
+
+
+class ResumeExtractedDocumentEntry(BaseModel):
+    """Structured resume entry extracted from an uploaded document."""
+
+    document_id: str
+    document_title: str
+    category: str
+    target_section: Literal[
+        "certificates",
+        "education",
+        "experience",
+        "projects",
+        "achievements",
+    ]
+    title: str
+    subtitle: str | None = None
+    date: str | None = None
+    description: str | None = None
+    bullets: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+class ResumeDocumentExtractResponse(BaseModel):
+    """List of extracted document entries ready to insert into a resume."""
+
+    items: list[ResumeExtractedDocumentEntry] = Field(default_factory=list)

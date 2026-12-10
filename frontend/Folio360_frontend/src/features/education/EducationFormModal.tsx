@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Check, FileText, Globe, Lock, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  Globe,
+  Lock,
+  X,
+} from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
 import { isDocumentReady } from '@/features/documents/DocumentStatusBadge';
 import {
@@ -43,6 +52,21 @@ function fieldBorder(hasError?: string): string {
     : 'border-[var(--border-medium)] focus:border-[var(--text-primary)]';
 }
 
+function hasOptionalEducationDetails(record?: Education | null): boolean {
+  if (!record) return false;
+  return Boolean(
+    record.university_or_board?.trim() ||
+      record.specialization?.trim() ||
+      record.country?.trim() ||
+      record.state?.trim() ||
+      record.start_month ||
+      record.end_month ||
+      record.description?.trim() ||
+      (record.document_ids?.length ?? 0) > 0 ||
+      (record.documents?.length ?? 0) > 0,
+  );
+}
+
 function buildUpdatePayload(
   editingRecord: Education,
   values: EducationFormValues,
@@ -51,14 +75,16 @@ function buildUpdatePayload(
   const nextUniversity = values.university_or_board.trim() || null;
   const nextLevel = values.education_level;
   const nextDegree = values.degree.trim();
-  const nextBranch = values.branch.trim();
+  const nextBranch = values.branch.trim() || null;
   const nextSpecialization = values.specialization.trim() || null;
-  const nextCountry = values.country.trim();
-  const nextState = values.state.trim();
-  const nextStartMonth = Number(values.start_month);
-  const nextStartYear = Number(values.start_year);
-  const nextEndMonth = values.is_current ? null : Number(values.end_month);
-  const nextEndYear = values.is_current ? null : Number(values.end_year);
+  const nextCountry = values.country.trim() || null;
+  const nextState = values.state.trim() || null;
+  const nextStartMonth = values.start_month.trim() ? Number(values.start_month) : null;
+  const nextStartYear = values.start_year.trim() ? Number(values.start_year) : null;
+  const nextEndMonth =
+    values.is_current || !values.end_month.trim() ? null : Number(values.end_month);
+  const nextEndYear =
+    values.is_current || !values.end_year.trim() ? null : Number(values.end_year);
   const nextIsCurrent = values.is_current;
   const nextDescription = values.description.trim() || null;
   const nextVisibility = values.visibility;
@@ -72,12 +98,12 @@ function buildUpdatePayload(
     patchPayload.education_level = nextLevel;
   }
   if (nextDegree !== editingRecord.degree) patchPayload.degree = nextDegree;
-  if (nextBranch !== (editingRecord.branch ?? '')) patchPayload.branch = nextBranch;
+  if (nextBranch !== (editingRecord.branch ?? null)) patchPayload.branch = nextBranch;
   if (nextSpecialization !== (editingRecord.specialization ?? null)) {
     patchPayload.specialization = nextSpecialization;
   }
-  if (nextCountry !== (editingRecord.country ?? '')) patchPayload.country = nextCountry;
-  if (nextState !== (editingRecord.state ?? '')) patchPayload.state = nextState;
+  if (nextCountry !== (editingRecord.country ?? null)) patchPayload.country = nextCountry;
+  if (nextState !== (editingRecord.state ?? null)) patchPayload.state = nextState;
   if (nextStartMonth !== (editingRecord.start_month ?? null)) {
     patchPayload.start_month = nextStartMonth;
   }
@@ -109,14 +135,14 @@ function buildCreatePayload(values: EducationFormValues): EducationCreate {
     university_or_board: values.university_or_board.trim() || null,
     education_level: values.education_level,
     degree: values.degree.trim(),
-    branch: values.branch.trim(),
+    branch: values.branch.trim() || null,
     specialization: values.specialization.trim() || null,
-    country: values.country.trim(),
-    state: values.state.trim(),
-    start_month: Number(values.start_month),
-    start_year: Number(values.start_year),
-    end_month: values.is_current ? null : Number(values.end_month),
-    end_year: values.is_current ? null : Number(values.end_year),
+    country: values.country.trim() || null,
+    state: values.state.trim() || null,
+    start_month: values.start_month.trim() ? Number(values.start_month) : null,
+    start_year: values.start_year.trim() ? Number(values.start_year) : null,
+    end_month: values.is_current || !values.end_month.trim() ? null : Number(values.end_month),
+    end_year: values.is_current || !values.end_year.trim() ? null : Number(values.end_year),
     is_current: values.is_current,
     description: values.description.trim() || null,
     document_ids: values.document_ids,
@@ -139,6 +165,9 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
   const [values, setValues] = useState<EducationFormValues>(() =>
     toInitialFormValues(editingRecord),
   );
+  const [showMoreDetails, setShowMoreDetails] = useState<boolean>(() =>
+    hasOptionalEducationDetails(editingRecord),
+  );
   const [errors, setErrors] = useState<EducationFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -146,6 +175,7 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setValues(toInitialFormValues(editingRecord));
+    setShowMoreDetails(hasOptionalEducationDetails(editingRecord));
     setErrors({});
     setSubmitError(null);
     setSaving(false);
@@ -225,6 +255,16 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
     const validationErrors = validateEducationForm(values);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      if (
+        validationErrors.university_or_board ||
+        validationErrors.country ||
+        validationErrors.state ||
+        validationErrors.start_month ||
+        validationErrors.end_month ||
+        validationErrors.description
+      ) {
+        setShowMoreDetails(true);
+      }
       return;
     }
 
@@ -258,7 +298,7 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-[2px]"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget && !saving) {
@@ -270,7 +310,7 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="education-modal-title"
-        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
+        className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
           <div>
@@ -307,10 +347,10 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
               </div>
             )}
 
-            {/* Academic Details */}
+            {/* Essential Academic Details */}
             <section aria-labelledby="edu-section-details">
               <h3 id="edu-section-details" className={`${SECTION_HEADING_CLASS} mb-3`}>
-                Academic Details
+                Core Details
               </h3>
               <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
                 <div>
@@ -376,24 +416,8 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="edu-university" className={LABEL_CLASS}>
-                    University / Education Board{' '}
-                    <span className="opacity-70">(Optional)</span>
-                  </label>
-                  <input
-                    id="edu-university"
-                    type="text"
-                    value={values.university_or_board}
-                    onChange={(e) => updateField('university_or_board', e.target.value)}
-                    placeholder="e.g., VTU, CBSE (if different)"
-                    aria-invalid={Boolean(errors.university_or_board)}
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.university_or_board)}`}
-                  />
-                </div>
-
-                <div>
                   <label htmlFor="edu-branch" className={LABEL_CLASS}>
-                    Field of Study <span className="text-[var(--danger-text)]">*</span>
+                    Field of Study <span className="opacity-70">(Optional)</span>
                   </label>
                   <input
                     id="edu-branch"
@@ -408,78 +432,17 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
                     <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.branch}</p>
                   )}
                 </div>
-
-                <div>
-                  <label htmlFor="edu-specialization" className={LABEL_CLASS}>
-                    Specialization <span className="opacity-70">(Optional)</span>
-                  </label>
-                  <input
-                    id="edu-specialization"
-                    type="text"
-                    value={values.specialization}
-                    onChange={(e) => updateField('specialization', e.target.value)}
-                    placeholder="e.g., Artificial Intelligence & Systems"
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder()}`}
-                  />
-                </div>
               </div>
             </section>
 
-            {/* Location */}
-            <section
-              aria-labelledby="edu-section-location"
-              className="border-t border-[var(--border-subtle)] pt-5"
-            >
-              <h3 id="edu-section-location" className={`${SECTION_HEADING_CLASS} mb-3`}>
-                Location
-              </h3>
-              <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="edu-country" className={LABEL_CLASS}>
-                    Country <span className="text-[var(--danger-text)]">*</span>
-                  </label>
-                  <input
-                    id="edu-country"
-                    type="text"
-                    value={values.country}
-                    onChange={(e) => updateField('country', e.target.value)}
-                    placeholder="e.g., India"
-                    aria-invalid={Boolean(errors.country)}
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.country)}`}
-                  />
-                  {errors.country && (
-                    <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.country}</p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="edu-state" className={LABEL_CLASS}>
-                    State / Region <span className="text-[var(--danger-text)]">*</span>
-                  </label>
-                  <input
-                    id="edu-state"
-                    type="text"
-                    value={values.state}
-                    onChange={(e) => updateField('state', e.target.value)}
-                    placeholder="e.g., Karnataka"
-                    aria-invalid={Boolean(errors.state)}
-                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.state)}`}
-                  />
-                  {errors.state && (
-                    <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.state}</p>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* Academic Timeline */}
+            {/* Timeline */}
             <section
               aria-labelledby="edu-section-timeline"
               className="border-t border-[var(--border-subtle)] pt-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 id="edu-section-timeline" className={SECTION_HEADING_CLASS}>
-                  Academic Timeline
+                  Years <span className="opacity-70">(Optional)</span>
                 </h3>
                 <label
                   htmlFor="edu-is-current"
@@ -498,11 +461,153 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
 
               <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
                 <div>
-                  <span className={LABEL_CLASS}>
-                    Start Date <span className="text-[var(--danger-text)]">*</span>
-                  </span>
-                  <div className="grid grid-cols-[1.35fr_1fr] gap-2.5">
+                  <label htmlFor="edu-start-year" className={LABEL_CLASS}>
+                    Start Year <span className="opacity-70">(Optional)</span>
+                  </label>
+                  <input
+                    id="edu-start-year"
+                    type="number"
+                    inputMode="numeric"
+                    min={1950}
+                    max={2040}
+                    aria-label="Start year"
+                    placeholder="e.g., 2022"
+                    value={values.start_year}
+                    onChange={(e) => updateField('start_year', e.target.value)}
+                    aria-invalid={Boolean(errors.start_year || errors.date_range)}
+                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.start_year || errors.date_range)}`}
+                  />
+                  {errors.start_year && (
+                    <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.start_year}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="edu-end-year" className={LABEL_CLASS}>
+                    End Year{' '}
+                    <span className="opacity-70">
+                      {values.is_current ? '(Present)' : '(Optional)'}
+                    </span>
+                  </label>
+                  <input
+                    id="edu-end-year"
+                    type="number"
+                    inputMode="numeric"
+                    min={1950}
+                    max={2045}
+                    disabled={values.is_current}
+                    aria-label="End year"
+                    placeholder={values.is_current ? 'Present' : 'e.g., 2026'}
+                    value={values.end_year}
+                    onChange={(e) => updateField('end_year', e.target.value)}
+                    aria-invalid={Boolean(errors.end_year || errors.date_range)}
+                    className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.end_year || errors.date_range)}`}
+                  />
+                  {errors.end_year && (
+                    <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.end_year}</p>
+                  )}
+                </div>
+              </div>
+
+              {errors.date_range && (
+                <p
+                  role="alert"
+                  className="mt-2.5 flex items-center gap-1.5 text-xs text-[var(--danger-text)]"
+                >
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{errors.date_range}</span>
+                </p>
+              )}
+            </section>
+
+            {/* Collapsible Optional Details */}
+            <div className="border-t border-[var(--border-subtle)] pt-4">
+              <button
+                type="button"
+                aria-expanded={showMoreDetails}
+                onClick={() => setShowMoreDetails((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                {showMoreDetails ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>More details (optional)</span>
+              </button>
+
+              {showMoreDetails && (
+                <div className="mt-4 space-y-5">
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
                     <div>
+                      <label htmlFor="edu-university" className={LABEL_CLASS}>
+                        University / Education Board
+                      </label>
+                      <input
+                        id="edu-university"
+                        type="text"
+                        value={values.university_or_board}
+                        onChange={(e) => updateField('university_or_board', e.target.value)}
+                        placeholder="e.g., VTU, CBSE (if different)"
+                        aria-invalid={Boolean(errors.university_or_board)}
+                        className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.university_or_board)}`}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="edu-specialization" className={LABEL_CLASS}>
+                        Specialization
+                      </label>
+                      <input
+                        id="edu-specialization"
+                        type="text"
+                        value={values.specialization}
+                        onChange={(e) => updateField('specialization', e.target.value)}
+                        placeholder="e.g., Artificial Intelligence & Systems"
+                        className={`${INPUT_BASE_CLASS} ${fieldBorder()}`}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="edu-country" className={LABEL_CLASS}>
+                        Country
+                      </label>
+                      <input
+                        id="edu-country"
+                        type="text"
+                        value={values.country}
+                        onChange={(e) => updateField('country', e.target.value)}
+                        placeholder="e.g., India"
+                        aria-invalid={Boolean(errors.country)}
+                        className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.country)}`}
+                      />
+                      {errors.country && (
+                        <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.country}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="edu-state" className={LABEL_CLASS}>
+                        State / Region
+                      </label>
+                      <input
+                        id="edu-state"
+                        type="text"
+                        value={values.state}
+                        onChange={(e) => updateField('state', e.target.value)}
+                        placeholder="e.g., Karnataka"
+                        aria-invalid={Boolean(errors.state)}
+                        className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.state)}`}
+                      />
+                      {errors.state && (
+                        <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.state}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="edu-start-month" className={LABEL_CLASS}>
+                        Start Month
+                      </label>
                       <select
                         id="edu-start-month"
                         aria-label="Start month"
@@ -524,40 +629,11 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
                         </p>
                       )}
                     </div>
-                    <div>
-                      <input
-                        id="edu-start-year"
-                        type="number"
-                        inputMode="numeric"
-                        min={1950}
-                        max={2040}
-                        aria-label="Start year"
-                        placeholder="Year"
-                        value={values.start_year}
-                        onChange={(e) => updateField('start_year', e.target.value)}
-                        aria-invalid={Boolean(errors.start_year || errors.date_range)}
-                        className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.start_year || errors.date_range)}`}
-                      />
-                      {errors.start_year && (
-                        <p className="mt-1 text-xs text-[var(--danger-text)]">
-                          {errors.start_year}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
 
-                <div>
-                  <span className={LABEL_CLASS}>
-                    End Date{' '}
-                    {!values.is_current ? (
-                      <span className="text-[var(--danger-text)]">*</span>
-                    ) : (
-                      <span className="opacity-70">(Present)</span>
-                    )}
-                  </span>
-                  <div className="grid grid-cols-[1.35fr_1fr] gap-2.5">
                     <div>
+                      <label htmlFor="edu-end-month" className={LABEL_CLASS}>
+                        End Month
+                      </label>
                       <select
                         id="edu-end-month"
                         aria-label="End month"
@@ -578,142 +654,100 @@ export const EducationFormModal: React.FC<EducationFormModalProps> = ({
                         <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.end_month}</p>
                       )}
                     </div>
-                    <div>
-                      <input
-                        id="edu-end-year"
-                        type="number"
-                        inputMode="numeric"
-                        min={1950}
-                        max={2045}
-                        disabled={values.is_current}
-                        aria-label="End year"
-                        placeholder={values.is_current ? 'Present' : 'Year'}
-                        value={values.end_year}
-                        onChange={(e) => updateField('end_year', e.target.value)}
-                        aria-invalid={Boolean(errors.end_year || errors.date_range)}
-                        className={`${INPUT_BASE_CLASS} ${fieldBorder(errors.end_year || errors.date_range)}`}
-                      />
-                      {errors.end_year && (
-                        <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.end_year}</p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="edu-description" className={LABEL_CLASS}>
+                        Description
+                      </label>
+                      <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                        {values.description.length}/1500
+                      </span>
+                    </div>
+                    <textarea
+                      id="edu-description"
+                      rows={3}
+                      value={values.description}
+                      onChange={(e) => updateField('description', e.target.value)}
+                      placeholder="Relevant coursework, honors, thesis focus, or academic societies."
+                      aria-invalid={Boolean(errors.description)}
+                      className={`${TEXTAREA_BASE_CLASS} resize-y ${fieldBorder(errors.description)}`}
+                    />
+                    {errors.description && (
+                      <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.description}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className={SECTION_HEADING_CLASS}>Attached Vault Documents</h3>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          Link files from your Document Vault directly to this education entry.
+                        </p>
+                      </div>
+                      {values.document_ids.length > 0 && (
+                        <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                          {values.document_ids.length} selected
+                        </span>
                       )}
                     </div>
+
+                    {availableDocuments.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-[var(--border-medium)] bg-[var(--bg-main)]/50 px-4 py-3 text-xs text-[var(--text-secondary)]">
+                        No documents in your vault yet. Upload files in Your Academic Documents or the
+                        Document Vault to attach them here.
+                      </p>
+                    ) : (
+                      <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                        {availableDocuments.map((doc) => {
+                          const checked = values.document_ids.includes(doc.id);
+                          const ready = isDocumentReady(doc);
+                          const disabled = saving || (!ready && !checked);
+                          return (
+                            <label
+                              key={doc.id}
+                              className={`flex items-start gap-3 rounded-lg border px-3.5 py-2.5 text-xs transition-colors ${
+                                checked
+                                  ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-main)]'
+                              } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-[var(--border-medium)]'}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={disabled}
+                                onChange={() => toggleDocumentAttachment(doc.id)}
+                                className="mt-0.5 h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
+                              />
+                              <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="truncate font-medium text-[var(--text-primary)]">
+                                    {doc.title}
+                                  </span>
+                                  <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                                    {formatDocumentCategory(doc.category)}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                                    {formatFileSize(doc.size_bytes)}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--text-secondary)]">
+                                  {doc.original_filename}
+                                  {!ready ? ` · ${doc.processing_status.replace('_', ' ')}` : ''}
+                                </p>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-
-              {errors.date_range && (
-                <p
-                  role="alert"
-                  className="mt-2.5 flex items-center gap-1.5 text-xs text-[var(--danger-text)]"
-                >
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span>{errors.date_range}</span>
-                </p>
               )}
-            </section>
-
-            {/* Academic Highlights */}
-            <section
-              aria-labelledby="edu-section-highlights"
-              className="border-t border-[var(--border-subtle)] pt-5"
-            >
-              <h3 id="edu-section-highlights" className={`${SECTION_HEADING_CLASS} mb-3`}>
-                Academic Highlights
-              </h3>
-              <div className="flex items-center justify-between">
-                <label htmlFor="edu-description" className={LABEL_CLASS}>
-                  Description <span className="opacity-70">(Optional)</span>
-                </label>
-                <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                  {values.description.length}/1500
-                </span>
-              </div>
-              <textarea
-                id="edu-description"
-                rows={3}
-                value={values.description}
-                onChange={(e) => updateField('description', e.target.value)}
-                placeholder="Relevant coursework, honors, thesis focus, or academic societies."
-                aria-invalid={Boolean(errors.description)}
-                className={`${TEXTAREA_BASE_CLASS} resize-y ${fieldBorder(errors.description)}`}
-              />
-              {errors.description && (
-                <p className="mt-1 text-xs text-[var(--danger-text)]">{errors.description}</p>
-              )}
-            </section>
-
-            {/* Attached Vault Documents */}
-            <section
-              aria-labelledby="edu-section-documents"
-              className="border-t border-[var(--border-subtle)] pt-5"
-            >
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 id="edu-section-documents" className={SECTION_HEADING_CLASS}>
-                    Attached Vault Documents <span className="opacity-70">(Optional)</span>
-                  </h3>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    Link files from your Document Vault directly to this education entry.
-                  </p>
-                </div>
-                {values.document_ids.length > 0 && (
-                  <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                    {values.document_ids.length} selected
-                  </span>
-                )}
-              </div>
-
-              {availableDocuments.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-[var(--border-medium)] bg-[var(--bg-main)]/50 px-4 py-3 text-xs text-[var(--text-secondary)]">
-                  No documents in your vault yet. Upload files in Your Academic Documents or the
-                  Document Vault to attach them here.
-                </p>
-              ) : (
-                <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
-                  {availableDocuments.map((doc) => {
-                    const checked = values.document_ids.includes(doc.id);
-                    const ready = isDocumentReady(doc);
-                    const disabled = saving || (!ready && !checked);
-                    return (
-                      <label
-                        key={doc.id}
-                        className={`flex items-start gap-3 rounded-lg border px-3.5 py-2.5 text-xs transition-colors ${
-                          checked
-                            ? 'border-[var(--border-accent)] bg-[var(--nav-active-bg)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-main)]'
-                        } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-[var(--border-medium)]'}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={disabled}
-                          onChange={() => toggleDocumentAttachment(doc.id)}
-                          className="mt-0.5 h-4 w-4 rounded border-[var(--border-medium)] accent-[var(--accent)]"
-                        />
-                        <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate font-medium text-[var(--text-primary)]">
-                              {doc.title}
-                            </span>
-                            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                              {formatDocumentCategory(doc.category)}
-                            </span>
-                            <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                              {formatFileSize(doc.size_bytes)}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--text-secondary)]">
-                            {doc.original_filename}
-                            {!ready ? ` · ${doc.processing_status.replace('_', ' ')}` : ''}
-                          </p>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+            </div>
 
             {/* Visibility */}
             <section

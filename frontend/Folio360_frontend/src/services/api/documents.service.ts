@@ -15,6 +15,12 @@ import type {
   UUID,
 } from '@/types/api';
 
+function emitDashboardInvalidate(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('folio360:dashboard-invalidate'));
+  }
+}
+
 export const documentsService = {
   listCategories(): Promise<ItemsResponse<DocumentCategoryInfo>> {
     return httpClient.get<ItemsResponse<DocumentCategoryInfo>>('/documents/categories');
@@ -25,6 +31,7 @@ export const documentsService = {
     options?: {
       category?: DocumentCategory;
       upload_destination?: DocumentUploadDestination;
+      visibility?: 'private' | 'public';
       title?: string;
       notes?: string;
       show_in_education?: boolean;
@@ -36,6 +43,9 @@ export const documentsService = {
     if (options?.upload_destination) {
       formData.append('upload_destination', options.upload_destination);
     }
+    if (options?.visibility) {
+      formData.append('visibility', options.visibility);
+    }
     if (options?.title) formData.append('title', options.title);
     if (options?.notes !== undefined && options.notes !== '') {
       formData.append('notes', options.notes);
@@ -43,7 +53,10 @@ export const documentsService = {
     if (options?.show_in_education !== undefined) {
       formData.append('show_in_education', String(options.show_in_education));
     }
-    return httpClient.post<DocumentUploadResponse>('/documents', formData);
+    return httpClient.post<DocumentUploadResponse>('/documents', formData).then((res) => {
+      emitDashboardInvalidate();
+      return res;
+    });
   },
 
   list(
@@ -74,11 +87,15 @@ export const documentsService = {
       title?: string;
       category?: DocumentCategory;
       upload_destination?: DocumentUploadDestination;
+      visibility?: 'private' | 'public';
       notes?: string | null;
       show_in_education?: boolean;
     },
   ): Promise<Document> {
-    return httpClient.patch<Document>(`/documents/${documentId}`, payload);
+    return httpClient.patch<Document>(`/documents/${documentId}`, payload).then((res) => {
+      emitDashboardInvalidate();
+      return res;
+    });
   },
 
   rescan(documentId: UUID): Promise<Document> {
@@ -94,9 +111,13 @@ export const documentsService = {
   },
 
   remove(documentId: UUID, force = false): Promise<void> {
-    return httpClient.delete(`/documents/${documentId}`, {
-      query: force ? { force: true } : undefined,
-    });
+    return httpClient
+      .delete(`/documents/${documentId}`, {
+        query: force ? { force: true } : undefined,
+      })
+      .then(() => {
+        emitDashboardInvalidate();
+      });
   },
 
   /* --- Stage 6: AI Document Analysis (/documents/{id}/analysis) --- */

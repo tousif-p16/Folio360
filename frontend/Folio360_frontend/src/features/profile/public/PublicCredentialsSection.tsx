@@ -6,13 +6,15 @@ import {
   getCertificateCategoryLabel,
   getVerificationStatusMeta,
 } from '@/features/certificates/certificateHelpers';
-import type { PublicProfile } from '@/types/api';
+import type { PublicProfile, PublicProfileDocument } from '@/types/api';
 import { toSafeExternalUrl } from '@/utils/urlSecurity';
+import { PublicDocumentCard } from './PublicDocumentsSection';
 import { PublicSectionHeader } from './PublicSectionHeader';
 
 interface PublicCredentialsSectionProps {
   title: string;
   certificates: NonNullable<PublicProfile['sections']['certificates']>;
+  certificateDocs?: PublicProfileDocument[];
   achievements: NonNullable<PublicProfile['sections']['achievements']>;
   indexLabel?: string;
 }
@@ -20,13 +22,15 @@ interface PublicCredentialsSectionProps {
 export const PublicCredentialsSection: React.FC<PublicCredentialsSectionProps> = ({
   title,
   certificates,
+  certificateDocs = [],
   achievements,
   indexLabel,
 }) => {
-  const totalCount = certificates.length + achievements.length;
+  const totalCount = certificates.length + certificateDocs.length + achievements.length;
   if (totalCount === 0) return null;
 
-  const showSubheadings = certificates.length > 0 && achievements.length > 0;
+  const showSubheadings =
+    (certificates.length > 0 || certificateDocs.length > 0) && achievements.length > 0;
 
   return (
     <section
@@ -44,14 +48,15 @@ export const PublicCredentialsSection: React.FC<PublicCredentialsSectionProps> =
         />
 
         <div className="mt-10 space-y-12">
-          {certificates.length > 0 && (
-            <div>
+          {(certificates.length > 0 || certificateDocs.length > 0) && (
+            <div className="space-y-8">
               {showSubheadings && (
                 <h3 className="mb-5 font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--text-secondary)]">
                   Certificates
                 </h3>
               )}
-              <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
+              {certificates.length > 0 && (
+                <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
                 {certificates.map((cert, idx) => {
                   const verifMeta = getVerificationStatusMeta(
                     (cert.verification_status as
@@ -103,6 +108,12 @@ export const PublicCredentialsSection: React.FC<PublicCredentialsSectionProps> =
                         </p>
                       )}
 
+                      {cert.document && (
+                        <div className="mt-4">
+                          <PublicDocumentCard doc={cert.document} />
+                        </div>
+                      )}
+
                       {safeVerifyUrl && (
                         <div className="mt-auto pt-4">
                           <a
@@ -122,7 +133,15 @@ export const PublicCredentialsSection: React.FC<PublicCredentialsSectionProps> =
                     </article>
                   );
                 })}
-              </div>
+                </div>
+              )}
+              {certificateDocs.length > 0 && (
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {certificateDocs.map((doc) => (
+                    <PublicDocumentCard key={doc.id} doc={doc} />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

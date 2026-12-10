@@ -265,6 +265,9 @@ def test_get_public_profile_hides_headline_and_bio_when_show_summary_disabled() 
         def scalar_one_or_none(self) -> object:
             return fake_profile
 
+        def scalars(self) -> object:
+            return SimpleNamespace(all=lambda: [])
+
     class _FakeDb:
         def execute(self, _stmt: object) -> _FakeExecResult:
             return _FakeExecResult()
@@ -350,12 +353,14 @@ def test_get_public_profile_current_activities_privacy_and_opt_in() -> None:
         def __init__(self, prof: SimpleNamespace) -> None:
             self.prof = prof
             self.calls = 0
+            self.activity_calls = 0
 
         def execute(self, stmt: object) -> object:
             self.calls += 1
             if self.calls == 1:
                 return SimpleNamespace(scalar_one_or_none=lambda: self.prof)
             if "user_profile_activities" in str(stmt):
+                self.activity_calls += 1
                 return SimpleNamespace(
                     all=lambda: saved_activities,
                     scalars=lambda: SimpleNamespace(all=lambda: saved_activities),
@@ -417,7 +422,7 @@ def test_get_public_profile_current_activities_privacy_and_opt_in() -> None:
         settings=Settings(),
     )
     assert payload_hidden.current_activities == []
-    assert db_hidden.calls == 1  # No DB query issued for hidden activities
+    assert db_hidden.activity_calls == 0  # No DB query issued for hidden activities
 
     # 3. Explicitly enabled -> ordered activities with optional descriptions exposed
     db_enabled = _FakeDb(
@@ -505,7 +510,10 @@ def test_get_public_profile_is_owner_uses_stable_user_ids() -> None:
 
     class _FakeDb:
         def execute(self, _stmt: object) -> object:
-            return SimpleNamespace(scalar_one_or_none=lambda: profile)
+            return SimpleNamespace(
+                scalar_one_or_none=lambda: profile,
+                scalars=lambda: SimpleNamespace(all=lambda: []),
+            )
 
     def _req() -> Request:
         return Request(

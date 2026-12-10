@@ -42,6 +42,7 @@ DOCUMENT_UPLOAD_DESTINATIONS: tuple[str, ...] = (
     "certificates",
     "experience",
 )
+DOCUMENT_VISIBILITIES: tuple[str, ...] = ("private", "public")
 DOCUMENT_MIME_TYPES: tuple[str, ...] = (
     "application/pdf",
     "image/jpeg",
@@ -72,6 +73,7 @@ DOCUMENT_STORAGE_BACKENDS: tuple[str, ...] = ("local", "s3")
 
 _CATEGORIES_SQL = ", ".join(f"'{cat}'" for cat in DOCUMENT_CATEGORIES)
 _DESTINATIONS_SQL = ", ".join(f"'{dest}'" for dest in DOCUMENT_UPLOAD_DESTINATIONS)
+_VISIBILITIES_SQL = ", ".join(f"'{vis}'" for vis in DOCUMENT_VISIBILITIES)
 _MIME_TYPES_SQL = ", ".join(f"'{mime}'" for mime in DOCUMENT_MIME_TYPES)
 _STATUSES_SQL = ", ".join(f"'{st}'" for st in DOCUMENT_PROCESSING_STATUSES)
 _STORAGE_STATES_SQL = ", ".join(f"'{state}'" for state in DOCUMENT_STORAGE_STATES)
@@ -100,6 +102,10 @@ class Document(Base, TimestampMixin):
         CheckConstraint(
             f"upload_destination IN ({_DESTINATIONS_SQL})",
             name="upload_destination_valid",
+        ),
+        CheckConstraint(
+            f"visibility IN ({_VISIBILITIES_SQL})",
+            name="visibility_valid",
         ),
         CheckConstraint(
             f"mime_type IN ({_MIME_TYPES_SQL})",
@@ -151,6 +157,7 @@ class Document(Base, TimestampMixin):
         ),
         Index("ix_documents_user_id", "user_id"),
         Index("ix_documents_user_destination", "user_id", "upload_destination"),
+        Index("ix_documents_user_visibility", "user_id", "visibility"),
         Index("ix_documents_user_created", "user_id", "created_at"),
         Index("ix_documents_processing_status", "processing_status", "updated_at"),
         Index("ix_documents_pending_purge", "storage_state", "purge_after"),
@@ -184,6 +191,12 @@ class Document(Base, TimestampMixin):
         String(32),
         default="document_vault",
         server_default=text("'document_vault'"),
+        nullable=False,
+    )
+    visibility: Mapped[str] = mapped_column(
+        String(16),
+        default="private",
+        server_default=text("'private'"),
         nullable=False,
     )
     mime_type: Mapped[str] = mapped_column(

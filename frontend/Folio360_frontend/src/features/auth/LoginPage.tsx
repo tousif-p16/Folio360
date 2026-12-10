@@ -144,12 +144,13 @@ export const LoginPage: React.FC = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate autoComplete="off" className="space-y-4">
         <AuthTextField
           id="login-email"
+          name="folio360_login_email"
           label="Email Address"
           type="email"
-          autoComplete="email"
+          autoComplete="off"
           placeholder="you@example.com"
           value={email}
           onChange={(e) => {
@@ -161,8 +162,9 @@ export const LoginPage: React.FC = () => {
 
         <AuthPasswordField
           id="login-password"
+          name="folio360_login_password"
           label="Password"
-          autoComplete="current-password"
+          autoComplete="new-password"
           placeholder="Enter your password"
           value={password}
           onChange={(e) => {

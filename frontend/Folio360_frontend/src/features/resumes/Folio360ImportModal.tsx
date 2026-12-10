@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { Download, Loader2, X } from 'lucide-react';
 import { PillButton } from '@/design/components/PillButton';
-import type { Resume, UUID } from '@/types/api';
+import { formatDocumentCategory, formatUploadDestination } from '@/features/documents/DocumentUploadWidget';
+import { resumesService } from '@/services/api/resumes.service';
+import type { Resume, ResumeEntryItem, ResumeExtractedDocumentEntry, UUID } from '@/types/api';
 import {
   type ResumePortfolioData,
+  makeUuid,
   mapAchievementToEntry,
   mapCertificateToEntry,
   mapEducationToEntry,
@@ -46,6 +49,9 @@ export const Folio360ImportModal: React.FC<Folio360ImportModalProps> = ({
   const [selectedAchs, setSelectedAchs] = useState<UUID[]>(() =>
     portfolioData.achievements.map((a) => a.id),
   );
+  const [selectedDocs, setSelectedDocs] = useState<UUID[]>([]);
+  const [extracting, setExtracting] = useState(false);
+  const [extractError, setExtractError] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -53,7 +59,44 @@ export const Folio360ImportModal: React.FC<Folio360ImportModalProps> = ({
     setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   };
 
-  const handleApplyImport = () => {
+  const mapExtractedDocToEntry = (item: ResumeExtractedDocumentEntry): ResumeEntryItem => ({
+    id: makeUuid(),
+    source_id: item.document_id,
+    title: item.title,
+    subtitle: item.subtitle,
+    start_date: item.date,
+    tags: item.tags ?? [],
+    description: item.description,
+    bullets: item.bullets ?? [],
+  });
+
+  const handleApplyImport = async () => {
+    let extractedItems: ResumeExtractedDocumentEntry[] = [];
+    if (selectedDocs.length > 0) {
+      setExtracting(true);
+      setExtractError(null);
+      try {
+        const res = await resumesService.extractDocuments(selectedDocs);
+        extractedItems = res.items ?? [];
+      } catch (err) {
+        setExtractError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to extract details from the selected documents right now.',
+        );
+        setExtracting(false);
+        return;
+      }
+      setExtracting(false);
+    }
+
+    const bySection = (
+      section: ResumeExtractedDocumentEntry['target_section'],
+    ): ResumeEntryItem[] =>
+      extractedItems
+        .filter((item) => item.target_section === section)
+        .map(mapExtractedDocToEntry);
+
     onImport((prev) => {
       const content = prev.content ?? {
         education: [],
@@ -81,33 +124,55 @@ export const Folio360ImportModal: React.FC<Folio360ImportModalProps> = ({
 
       const newEducation = dedupePush(
         content.education,
-        portfolioData.education
-          .filter((e) => selectedEdu.includes(e.id))
-          .map(mapEducationToEntry),
+        [
+          ...portfolioData.education
+            .filter((e) => selectedEdu.includes(e.id))
+            .map(mapEducationToEntry),
+          ...bySection('education'),
+        ],
       );
       const newProjects = dedupePush(
         content.projects,
-        portfolioData.projects
-          .filter((p) => selectedProj.includes(p.id))
-          .map(mapProjectToEntry),
+        [
+          ...portfolioData.projects
+            .filter((p) => selectedProj.includes(p.id))
+            .map(mapProjectToEntry),
+          ...bySection('projects'),
+        ],
       );
       const newExperience = dedupePush(
         content.experience,
-        portfolioData.experience
-          .filter((x) => selectedExp.includes(x.id))
-          .map(mapExperienceToEntry),
+        [
+          ...portfolioData.experience
+            .filter((x) => selectedExp.includes(x.id))
+            .map(mapExperienceToEntry),
+          ...bySection('experience'),
+        ],
       );
       const newCertificates = dedupePush(
         content.certificates,
-        portfolioData.certificates
-          .filter((c) => selectedCerts.includes(c.id))
-          .map(mapCertificateToEntry),
+        [
+          ...portfolioData.certificates
+            .filter((c) => selectedCerts.includes(c.id))
+            .map(mapCertificateToEntry),
+          ...bySection('certificates'),
+        ],
       );
       const newAchievements = dedupePush(
         content.achievements,
-        portfolioData.achievements
-          .filter((a) => selectedAchs.includes(a.id))
-          .map(mapAchievementToEntry),
+        [
+          ...portfolioData.achievements
+            .filter((a) => selectedAchs.includes(a.id))
+            .map(mapAchievementToEntry),
+          ...bySection('achievements'),
+        ],
+      );
+
+      const touchedSections = new Set(extractedItems.map((i) => i.target_section));
+      const nextSections = prev.sections.map((sec) =>
+        touchedSections.has(sec.type as ResumeExtractedDocumentEntry['target_section'])
+          ? { ...sec, enabled: true }
+          : sec,
       );
 
       const existingSkillNames = new Set(
@@ -139,6 +204,7 @@ export const Folio360ImportModal: React.FC<Folio360ImportModalProps> = ({
       return {
         ...prev,
         personal: nextPersonal,
+        sections: nextSections,
         summary:
           includeSummary && prof?.bio && !prev.summary?.trim()
             ? prof.bio
@@ -213,8 +279,8 @@ export const Folio360ImportModal: React.FC<Folio360ImportModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-main)] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-xs">
+      <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-main)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
           <div>
             <h2 className="font-serif text-2xl text-[var(--text-primary)]">
@@ -323,15 +389,41 @@ export const Folio360ImportModal: React.FC<Folio360ImportModalProps> = ({
             selectedAchs,
             setSelectedAchs,
           )}
+
+          {renderGroup(
+            'Uploaded Documents (Auto-Extracted)',
+            (portfolioData.documents ?? []).map((d) => ({
+              id: d.id,
+              label: d.title,
+              sub: `${formatDocumentCategory(d.category)} · ${formatUploadDestination(d.upload_destination)}`,
+            })),
+            selectedDocs,
+            setSelectedDocs,
+          )}
+
+          {extractError && (
+            <p className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-text)]">
+              {extractError}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
-          <PillButton variant="ghost" size="sm" onClick={onClose}>
+          <PillButton variant="ghost" size="sm" onClick={onClose} disabled={extracting}>
             Cancel
           </PillButton>
-          <PillButton variant="primary" size="sm" onClick={handleApplyImport}>
-            <Download className="h-3.5 w-3.5" />
-            Import Selected Entries
+          <PillButton
+            variant="primary"
+            size="sm"
+            onClick={() => void handleApplyImport()}
+            disabled={extracting}
+          >
+            {extracting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {extracting ? 'Extracting & Importing…' : 'Import Selected Entries'}
           </PillButton>
         </div>
       </div>

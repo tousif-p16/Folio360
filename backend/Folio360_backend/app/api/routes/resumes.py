@@ -22,6 +22,8 @@ from app.schemas.resume import (
     ResumeConfigUpdateRequest,
     ResumeContextResponse,
     ResumeCreateRequest,
+    ResumeDocumentExtractRequest,
+    ResumeDocumentExtractResponse,
     ResumeDuplicateRequest,
     ResumeGeneratePdfRequest,
     ResumeJobAnalyzeRequest,
@@ -33,7 +35,7 @@ from app.schemas.resume import (
     ResumeTemplateListResponse,
     ResumeUpdateRequest,
 )
-from app.services import resume_ai_service, resume_service
+from app.services import resume_ai_service, resume_document_extract_service, resume_service
 from app.services.ai_analyzer_provider import (
     AIAnalyzerConfigError,
     AIProviderOutputError,
@@ -80,6 +82,33 @@ def list_resume_templates(
 ) -> ResumeTemplateListResponse:
     """Return built-in Resume Studio templates."""
     return ResumeTemplateListResponse(items=resume_service.list_templates())
+
+
+@router.post(
+    "/extract-documents",
+    response_model=ResumeDocumentExtractResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_dependency("resumes:extract-documents", limit=30, window_seconds=900)
+        )
+    ],
+    summary="Extract structured resume entries from selected Document Vault files",
+)
+def extract_documents_for_resume(
+    payload: ResumeDocumentExtractRequest,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_current_settings),
+) -> ResumeDocumentExtractResponse:
+    """Read selected trusted documents and return resume-ready structured entries."""
+    items = resume_document_extract_service.extract_documents_for_resume(
+        db,
+        user_id=current_user.id,
+        document_ids=payload.document_ids,
+        settings=settings,
+    )
+    return ResumeDocumentExtractResponse(items=items)
 
 
 @router.get(

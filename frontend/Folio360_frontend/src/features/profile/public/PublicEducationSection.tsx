@@ -1,18 +1,22 @@
 import React from 'react';
 import { formatEducationPeriod, getEducationLevelLabel } from '@/features/education/educationHelpers';
-import type { PublicProfile } from '@/types/api';
+import type { PublicProfile, PublicProfileDocument } from '@/types/api';
+import { PublicDocumentCard } from './PublicDocumentsSection';
 import { PublicSectionHeader } from './PublicSectionHeader';
 
 interface PublicEducationSectionProps {
   items: NonNullable<PublicProfile['sections']['education']>;
+  documents?: PublicProfileDocument[];
   indexLabel?: string;
 }
 
 export const PublicEducationSection: React.FC<PublicEducationSectionProps> = ({
   items,
+  documents = [],
   indexLabel,
 }) => {
-  if (items.length === 0) return null;
+  const totalCount = items.length + documents.length;
+  if (totalCount === 0) return null;
 
   return (
     <section
@@ -28,13 +32,14 @@ export const PublicEducationSection: React.FC<PublicEducationSectionProps> = ({
               indexLabel={indexLabel}
               eyebrow="Academic Record"
               title="Education"
-              count={items.length}
+              count={totalCount}
               layout="side"
             />
           </div>
 
-          <div className="lg:col-span-8">
-            <ol className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] lg:border-t-0">
+          <div className="space-y-8 lg:col-span-8">
+            {items.length > 0 && (
+              <ol className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] lg:border-t-0">
               {items.map((edu, idx) => {
                 const hasDates = Boolean(edu.start_year || edu.end_year || edu.is_current);
                 const period = hasDates ? formatEducationPeriod(edu) : null;
@@ -107,7 +112,16 @@ export const PublicEducationSection: React.FC<PublicEducationSectionProps> = ({
                   </li>
                 );
               })}
-            </ol>
+              </ol>
+            )}
+
+            {documents.length > 0 && (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                {documents.map((doc) => (
+                  <PublicDocumentCard key={doc.id} doc={doc} />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

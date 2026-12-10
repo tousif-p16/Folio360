@@ -25,6 +25,7 @@ from app.models.certificate import AchievementDocument, Certificate
 from app.models.document import (
     DOCUMENT_CATEGORIES,
     DOCUMENT_UPLOAD_DESTINATIONS,
+    DOCUMENT_VISIBILITIES,
     Document,
     EducationDocument,
 )
@@ -195,6 +196,22 @@ def _normalize_upload_destination(raw_destination: str | None) -> DocumentUpload
             message="Invalid upload destination",
             public_message=f"Upload destination must be one of: {', '.join(DOCUMENT_UPLOAD_DESTINATIONS)}.",
             details={"field": "upload_destination"},
+            error_code="VALIDATION_ERROR",
+        )
+    return cleaned  # type: ignore[return-value]
+
+
+def _normalize_visibility(raw_visibility: str | None) -> Literal["private", "public"]:
+    if raw_visibility is None:
+        return "private"
+    cleaned = raw_visibility.strip().lower()
+    if not cleaned:
+        return "private"
+    if cleaned not in DOCUMENT_VISIBILITIES:
+        raise ValidationAppError(
+            message="Invalid document visibility",
+            public_message=f"Visibility must be one of: {', '.join(DOCUMENT_VISIBILITIES)}.",
+            details={"field": "visibility"},
             error_code="VALIDATION_ERROR",
         )
     return cleaned  # type: ignore[return-value]
@@ -556,6 +573,7 @@ def upload_document(
     show_in_education: bool,
     settings: Settings,
     upload_destination: str | None = None,
+    visibility: str | None = None,
     storage: StorageBackend | None = None,
     scanner: MalwareScanner | None = None,
 ) -> Document:
@@ -567,6 +585,7 @@ def upload_document(
         detected_mime=detected_mime,
     )
     resolved_destination = _normalize_upload_destination(upload_destination)
+    resolved_visibility = _normalize_visibility(visibility)
     resolved_category = _normalize_category(
         category,
         default_category=_DESTINATION_DEFAULT_CATEGORY[resolved_destination],
@@ -610,6 +629,7 @@ def upload_document(
         original_filename=safe_filename,
         category=resolved_category,
         upload_destination=resolved_destination,
+        visibility=resolved_visibility,
         mime_type=detected_mime,
         size_bytes=len(data),
         page_count=None,
@@ -828,6 +848,8 @@ def update_document(
         doc.category = payload.category
     if "upload_destination" in fields and payload.upload_destination is not None:
         doc.upload_destination = payload.upload_destination
+    if "visibility" in fields and payload.visibility is not None:
+        doc.visibility = payload.visibility
     if "notes" in fields:
         doc.notes = payload.notes
     if "show_in_education" in fields and payload.show_in_education is not None:
@@ -955,6 +977,53 @@ def get_document_preview_content(
 ) -> tuple[Document, bytes]:
     """Authorize ownership + ready/trusted state and return raw bytes for same-origin previews."""
     doc = get_document_by_id(db, user_id=user_id, document_id=document_id)
+    _assert_document_accessible(
+        doc,
+        trusted_namespace=settings.DOCUMENT_TRUSTED_NAMESPACE,
+        for_content_stream=True,
+    )
+    backend = storage or resolve_document_storage(
+        primary_provider=doc.primary_provider,
+        storage_backend=doc.storage_backend,
+        settings=settings,
+    )
+    content = backend.read_bytes(storage_key=doc.storage_key)
+    return doc, content
+
+
+def list_public_documents(db: Session, *, user_id: uuid.UUID) -> list[Document]:
+    """Return ready, trusted, non-deleted documents explicitly marked public by owner."""
+    return list(
+        db.execute(
+            select(Document)
+            .where(
+                Document.user_id == user_id,
+                Document.visibility == "public",
+                Document.processing_status == "ready",
+                Document.storage_state == "trusted",
+                Document.is_deleted.is_(False),
+            )
+            .order_by(Document.created_at.desc(), Document.id.desc())
+        ).scalars().all()
+    )
+
+
+def get_public_document_content(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    document_id: uuid.UUID,
+    settings: Settings,
+    storage: StorageBackend | None = None,
+) -> tuple[Document, bytes]:
+    """Return raw bytes only for an active, ready, explicitly public document."""
+    doc = get_document_by_id(db, user_id=user_id, document_id=document_id)
+    if doc.visibility != "public":
+        raise ResourceNotFoundError(
+            message=_NOT_FOUND_MESSAGE,
+            public_message=_NOT_FOUND_PUBLIC,
+            error_code=_NOT_FOUND_CODE,
+        )
     _assert_document_accessible(
         doc,
         trusted_namespace=settings.DOCUMENT_TRUSTED_NAMESPACE,
@@ -1162,7 +1231,9 @@ __all__ = [
     "get_document_preview_content",
     "get_document_signed_url",
     "get_local_document_content",
+    "get_public_document_content",
     "list_documents",
+    "list_public_documents",
     "process_document_scan",
     "read_bounded_upload",
     "recover_stale_scans",

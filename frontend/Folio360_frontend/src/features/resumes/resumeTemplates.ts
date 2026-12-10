@@ -1,6 +1,7 @@
 import type {
   Achievement,
   Certificate,
+  Document,
   Education,
   Experience,
   Profile,
@@ -77,6 +78,7 @@ export interface ResumePortfolioData {
   experience: Experience[];
   certificates: Certificate[];
   achievements: Achievement[];
+  documents?: Document[];
 }
 
 export const SECTION_LABELS: Record<ResumeSectionType, string> = {
