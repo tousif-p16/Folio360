@@ -24,6 +24,7 @@ from app.models.refresh_session import RefreshSession
 from app.models.resume import Resume
 from app.models.sharing import PortfolioViewEvent, ShareLink
 from app.models.skill import Skill
+from app.models.storage_purge import StoragePurgeJob
 from app.models.storage_recovery import StorageRecoveryEvent
 from app.models.user import User
 
@@ -47,6 +48,7 @@ __all__ = [
     "DocumentReplica",
     "AiSortJob",
     "AiSortJobItem",
+    "StoragePurgeJob",
     "StorageRecoveryEvent",
     "Project",
     "ProjectImage",

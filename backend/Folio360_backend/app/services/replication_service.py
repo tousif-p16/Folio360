@@ -11,13 +11,18 @@ from app.core.config import Settings
 from app.models.account import SecurityAuditEvent
 from app.models.document import Document
 from app.models.document_replica import DocumentReplica
+from app.models.storage_purge import StoragePurgeJob
 from app.models.user import User
 from app.services.storage_service import (
+    LocalFilesystemStorage,
     StorageBackend,
+    build_b2_storage,
+    build_storage_backend,
     build_tigris_storage,
     compute_object_sha256_and_size,
     is_tigris_configured,
     resolve_document_storage,
+    validate_storage_key,
 )
 
 logger = logging.getLogger("folio360.storage.replication")
@@ -236,11 +241,31 @@ def process_next_replication_job(
         .where(DocumentReplica.id == replica_id)
         .with_for_update()
     ).scalar_one_or_none()
+    if completed_row is None:
+        # Parent document/account was permanently deleted while upload was in flight;
+        # remove the newly uploaded Tigris object immediately to prevent orphans.
+        try:
+            dst_backend.delete_object(storage_key=storage_key)
+        except Exception:
+            pass
+        db.commit()
+        return True
     if completed_row is not None:
         parent_doc = db.execute(
             select(Document).where(Document.id == doc_id)
         ).scalar_one_or_none()
-        if parent_doc is None or completed_row.status == "deleted":
+        purge_pending = False
+        if parent_doc is not None and completed_row.status != "deleted":
+            purge_job_id = db.execute(
+                select(StoragePurgeJob.id)
+                .where(
+                    StoragePurgeJob.provider == "tigris",
+                    StoragePurgeJob.storage_key == storage_key,
+                )
+                .limit(1)
+            ).scalar_one_or_none()
+            purge_pending = isinstance(purge_job_id, uuid.UUID)
+        if parent_doc is None or completed_row.status == "deleted" or purge_pending:
             try:
                 dst_backend.delete_object(storage_key=storage_key)
             except Exception:
@@ -393,3 +418,261 @@ def process_expired_document_purges(
             db.commit()
 
     return purged_count
+
+
+def enqueue_storage_purge_job(
+    db: Session,
+    *,
+    provider: str,
+    bucket: str | None,
+    storage_key: str,
+    owner_user_id: uuid.UUID,
+    object_kind: str = "document",
+    document_id: uuid.UUID | None = None,
+) -> StoragePurgeJob:
+    """Idempotently enqueue an independent external storage purge job."""
+    validate_storage_key(storage_key)
+    existing = db.execute(
+        select(StoragePurgeJob).where(
+            StoragePurgeJob.provider == provider,
+            StoragePurgeJob.bucket == bucket,
+            StoragePurgeJob.storage_key == storage_key,
+        )
+    ).scalar_one_or_none()
+    if isinstance(existing, StoragePurgeJob):
+        if existing.status == "completed":
+            existing.status = "pending"
+            existing.attempt_count = 0
+            existing.next_retry_at = None
+            existing.locked_at = None
+            existing.last_error = None
+            existing.completed_at = None
+            existing.bucket = bucket
+            existing.document_id = document_id
+            existing.owner_user_id = owner_user_id
+            existing.object_kind = object_kind
+        return existing
+
+    job = StoragePurgeJob(
+        provider=provider,
+        bucket=bucket,
+        storage_key=storage_key,
+        document_id=document_id,
+        owner_user_id=owner_user_id,
+        object_kind=object_kind,
+        status="pending",
+    )
+    db.add(job)
+    db.flush()
+    return job
+
+
+def _resolve_purge_backend(
+    job: StoragePurgeJob,
+    *,
+    settings: Settings,
+    primary_storage: StorageBackend | None = None,
+    replica_storage: StorageBackend | None = None,
+) -> StorageBackend:
+    if job.provider == "tigris":
+        return replica_storage or build_tigris_storage(settings)
+    if job.provider == "b2":
+        return primary_storage or build_b2_storage(settings)
+    if job.provider == "s3":
+        return primary_storage or build_storage_backend(settings)
+    return primary_storage or LocalFilesystemStorage(
+        root_dir=settings.DOCUMENT_LOCAL_STORAGE_DIR,
+        settings=settings,
+    )
+
+
+def execute_storage_purge_job(
+    job: StoragePurgeJob,
+    *,
+    settings: Settings,
+    primary_storage: StorageBackend | None = None,
+    replica_storage: StorageBackend | None = None,
+    max_attempts: int = DEFAULT_REPLICATION_MAX_ATTEMPTS,
+) -> bool:
+    """Delete one external object for an independent StoragePurgeJob with verification."""
+    now = datetime.now(timezone.utc)
+    try:
+        validate_storage_key(job.storage_key)
+    except Exception:
+        job.status = "failed"
+        job.locked_at = None
+        job.next_retry_at = None
+        job.last_error = "invalid_storage_key"
+        return False
+
+    parts = job.storage_key.split("/")
+    owner_segment = parts[1] if len(parts) == 3 else parts[0]
+    if owner_segment != str(job.owner_user_id):
+        job.status = "failed"
+        job.locked_at = None
+        job.next_retry_at = None
+        job.last_error = "owner_scope_mismatch"
+        return False
+
+    try:
+        backend = _resolve_purge_backend(
+            job,
+            settings=settings,
+            primary_storage=primary_storage,
+            replica_storage=replica_storage,
+        )
+        backend.delete_object(storage_key=job.storage_key)
+        still_exists = backend.head_object(storage_key=job.storage_key).exists
+        if not still_exists:
+            job.status = "completed"
+            job.completed_at = now
+            job.locked_at = None
+            job.next_retry_at = None
+            job.last_error = None
+            return True
+        error_code = "object_still_exists_after_delete"
+    except Exception as exc:
+        logger.warning(
+            "Storage purge failed: job_id=%s provider=%s exception=%s",
+            job.id,
+            job.provider,
+            type(exc).__name__,
+        )
+        error_code = f"purge_delete_failed:{type(exc).__name__}"[:500]
+
+    job.attempt_count += 1
+    job.locked_at = None
+    job.last_error = error_code
+    if job.attempt_count >= max_attempts:
+        job.status = "failed"
+        job.next_retry_at = None
+        logger.error(
+            "Storage purge exhausted retries: job_id=%s provider=%s bucket=%s kind=%s attempts=%s error=%s",
+            job.id,
+            job.provider,
+            job.bucket,
+            job.object_kind,
+            job.attempt_count,
+            error_code,
+        )
+    else:
+        job.status = "retrying"
+        job.next_retry_at = now + timedelta(
+            seconds=compute_backoff_seconds(job.attempt_count)
+        )
+    return False
+
+
+def requeue_failed_storage_purge_jobs(
+    db: Session,
+    *,
+    owner_user_id: uuid.UUID | None = None,
+    limit: int = 100,
+) -> int:
+    """Requeue exhausted ('failed') storage purge jobs for another bounded retry cycle."""
+    now = datetime.now(timezone.utc)
+    stmt = (
+        select(StoragePurgeJob)
+        .where(StoragePurgeJob.status == "failed")
+        .order_by(StoragePurgeJob.updated_at.asc())
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    if owner_user_id is not None:
+        stmt = stmt.where(StoragePurgeJob.owner_user_id == owner_user_id)
+    rows = list(db.execute(stmt).scalars().all())
+    for job in rows:
+        job.status = "retrying"
+        job.attempt_count = 0
+        job.next_retry_at = now
+        job.locked_at = None
+    if rows:
+        db.commit()
+    return len(rows)
+
+
+def recover_abandoned_storage_purges(
+    db: Session,
+    *,
+    stale_seconds: int = DEFAULT_REPLICATION_STALE_SECONDS,
+    max_attempts: int = DEFAULT_REPLICATION_MAX_ATTEMPTS,
+) -> int:
+    """Recover storage purge jobs stuck in processing past stale_seconds."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=stale_seconds)
+    stale_rows = list(
+        db.execute(
+            select(StoragePurgeJob)
+            .where(
+                StoragePurgeJob.status == "processing",
+                StoragePurgeJob.locked_at.is_not(None),
+                StoragePurgeJob.locked_at < cutoff,
+            )
+            .with_for_update(skip_locked=True)
+        )
+        .scalars()
+        .all()
+    )
+    recovered = 0
+    for job in stale_rows:
+        job.locked_at = None
+        if job.attempt_count >= max_attempts:
+            job.status = "failed"
+            job.next_retry_at = None
+            job.last_error = "worker_abandoned_max_attempts"
+        else:
+            job.status = "retrying"
+            job.next_retry_at = now + timedelta(
+                seconds=compute_backoff_seconds(job.attempt_count)
+            )
+            job.last_error = "worker_abandoned_recovered"
+        recovered += 1
+    if recovered > 0:
+        db.commit()
+    return recovered
+
+
+def process_next_storage_purge_job(
+    db: Session,
+    *,
+    settings: Settings,
+    primary_storage: StorageBackend | None = None,
+    replica_storage: StorageBackend | None = None,
+    max_attempts: int = DEFAULT_REPLICATION_MAX_ATTEMPTS,
+) -> bool:
+    """Claim and process one pending/retrying StoragePurgeJob via SKIP LOCKED."""
+    now = datetime.now(timezone.utc)
+    job = db.execute(
+        select(StoragePurgeJob)
+        .where(
+            StoragePurgeJob.status.in_(("pending", "retrying")),
+            (StoragePurgeJob.next_retry_at.is_(None) | (StoragePurgeJob.next_retry_at <= now)),
+        )
+        .order_by(StoragePurgeJob.created_at.asc(), StoragePurgeJob.id.asc())
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    ).scalar_one_or_none()
+    if job is None:
+        return False
+
+    job.status = "processing"
+    job.locked_at = now
+    db.commit()
+
+    locked_job = db.execute(
+        select(StoragePurgeJob)
+        .where(StoragePurgeJob.id == job.id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if locked_job is None:
+        return True
+
+    execute_storage_purge_job(
+        locked_job,
+        settings=settings,
+        primary_storage=primary_storage,
+        replica_storage=replica_storage,
+        max_attempts=max_attempts,
+    )
+    db.commit()
+    return True

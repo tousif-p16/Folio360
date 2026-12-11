@@ -1,0 +1,212 @@
+# Render Blueprint for Folio360
+# Provisioned services: Web (FastAPI + React SPA), Storage Worker, AI Sort Worker,
+# Private ClamAV Scanner, PostgreSQL, and Key Value (Redis).
+# Secrets and environment-specific URLs use `sync: false` and must be set in Render Dashboard.
+
+databases:
+  - name: folio360-postgres
+    databaseName: folio360
+    user: folio360_migrator
+
+services:
+  - type: keyvalue
+    name: folio360-redis
+    ipAllowList: []
+
+  - type: pserv
+    name: folio360-clamd
+    runtime: image
+    image:
+      url: docker.io/clamav/clamav:stable
+    # ClamAV virus database requires >= 2 GB RAM; cannot run on starter/free plans.
+    plan: standard
+
+  - type: web
+    name: folio360-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health/ready
+    preDeployCommand: python -m alembic upgrade head
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: DB_ECHO
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: API_V1_PREFIX
+        value: /api/v1
+      - key: DATABASE_URL
+        sync: false # Least-privilege app DML role connection string
+      - key: MIGRATION_DATABASE_URL
+        fromDatabase:
+          name: folio360-postgres
+          property: connectionString
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_BACKEND
+        value: redis
+      - key: RATE_LIMIT_REDIS_URL
+        sync: false # rediss:// TLS URL for Render Key Value / Redis
+      - key: PROXY_HEADERS_ENABLED
+        value: "true"
+      - key: TRUSTED_PROXY_IPS
+        sync: false # Explicit Render/Cloudflare proxy CIDRs (JSON array)
+      - key: REFRESH_COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_DEPLOYMENT_MODE
+        value: same_site
+      - key: REFRESH_COOKIE_SAMESITE
+        value: lax
+      - key: FRONTEND_BASE_URL
+        sync: false # Exact https:// Render URL without trailing slash
+      - key: BACKEND_BASE_URL
+        sync: false # Exact https:// Render URL without trailing slash
+      - key: CORS_ORIGINS
+        sync: false # JSON array of exact https:// origins
+      - key: OAUTH_ALLOWED_WEB_REDIRECT_URIS
+        sync: false # JSON array of exact https://<host>/auth/oauth/callback
+      - key: MALWARE_SCANNER_BACKEND
+        value: clamav
+      - key: CLAMAV_HOST
+        fromService:
+          type: pserv
+          name: folio360-clamd
+          property: host
+      - key: CLAMAV_PORT
+        value: "3310"
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: B2_ENDPOINT_URL
+        sync: false
+      - key: B2_BUCKET_NAME
+        sync: false
+      - key: B2_REGION
+        sync: false
+      - key: B2_ACCESS_KEY_ID
+        sync: false
+      - key: B2_SECRET_ACCESS_KEY
+        sync: false
+      - key: TIGRIS_ENDPOINT_URL
+        sync: false
+      - key: TIGRIS_BUCKET_NAME
+        sync: false
+      - key: TIGRIS_REGION
+        value: auto
+      - key: TIGRIS_ACCESS_KEY_ID
+        sync: false
+      - key: TIGRIS_SECRET_ACCESS_KEY
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: DOCUMENT_SIGNING_SECRET
+        sync: false
+      - key: OAUTH_PKCE_ENCRYPTION_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM_ADDRESS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_PORTFOLIO_CLIENT_ID
+        sync: false
+      - key: GITHUB_PORTFOLIO_CLIENT_SECRET
+        sync: false
+      - key: AI_ANALYZER_PROVIDER
+        value: gemini
+      - key: AI_ANALYZER_API_KEY
+        sync: false
+      - key: AI_SORT_PROVIDER
+        value: gemini
+      - key: AI_SORT_GEMINI_API_KEY
+        sync: false
+      - key: AI_SORT_GEMINI_BACKUP_API_KEY
+        sync: false
+      - key: AI_SORT_GEMINI_BACKUP_API_KEYS
+        sync: false
+
+  - type: worker
+    name: folio360-storage-worker
+    runtime: docker
+    dockerfilePath: ./backend/Folio360_backend/Dockerfile
+    dockerContext: ./backend/Folio360_backend
+    dockerCommand: python -m app.worker
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: DATABASE_URL
+        sync: false
+      - key: B2_ENDPOINT_URL
+        sync: false
+      - key: B2_BUCKET_NAME
+        sync: false
+      - key: B2_REGION
+        sync: false
+      - key: B2_ACCESS_KEY_ID
+        sync: false
+      - key: B2_SECRET_ACCESS_KEY
+        sync: false
+      - key: TIGRIS_ENDPOINT_URL
+        sync: false
+      - key: TIGRIS_BUCKET_NAME
+        sync: false
+      - key: TIGRIS_REGION
+        value: auto
+      - key: TIGRIS_ACCESS_KEY_ID
+        sync: false
+      - key: TIGRIS_SECRET_ACCESS_KEY
+        sync: false
+
+  - type: worker
+    name: folio360-ai-sort-worker
+    runtime: docker
+    dockerfilePath: ./backend/Folio360_backend/Dockerfile
+    dockerContext: ./backend/Folio360_backend
+    dockerCommand: python -m app.ai_sort_worker
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: DATABASE_URL
+        sync: false
+      - key: B2_ENDPOINT_URL
+        sync: false
+      - key: B2_BUCKET_NAME
+        sync: false
+      - key: B2_REGION
+        sync: false
+      - key: B2_ACCESS_KEY_ID
+        sync: false
+      - key: B2_SECRET_ACCESS_KEY
+        sync: false
+      - key: AI_SORT_PROVIDER
+        value: gemini
+      - key: AI_SORT_GEMINI_API_KEY
+        sync: false
+      - key: AI_SORT_GEMINI_BACKUP_API_KEY
+        sync: false
+      - key: AI_SORT_GEMINI_BACKUP_API_KEYS
+        sync: false

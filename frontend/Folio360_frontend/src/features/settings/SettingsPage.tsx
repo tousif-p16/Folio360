@@ -340,7 +340,7 @@ export const SettingsPage: React.FC = () => {
         setEmailChangeError(null);
         setEmailChangeSuccess(`Email updated and verified as ${updatedAcct.email}.`);
         await refreshUser();
-        await refreshAuditLog();
+        await loadSettings();
       } catch (err) {
         if (!active) return;
         setEmailChangeSuccess(null);
