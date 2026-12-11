@@ -864,10 +864,12 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "uncertain_fields",
             "failure_reason",
             "suggested_category",
+            "suggested_destination",
             "subcategory",
             "pages_inspected",
             "needs_review",
             "confirmed_category",
+            "confirmed_destination",
             "confirmed_at",
             "ai_sort_status",
             "ai_sort_document_type",
@@ -902,6 +904,8 @@ def test_alembic_0001_populated_upgrade_to_head_reversibility_and_schema_check(
             "ck_document_analyses_ai_sort_confidence_range",
             "ck_document_analyses_ai_sort_uncertain_fields_array",
             "ck_document_analyses_ai_sort_failure_reason_valid",
+            "ck_document_analyses_suggested_destination_valid",
+            "ck_document_analyses_confirmed_destination_valid",
         }
         da_indexes = {idx["name"] for idx in head_inspector.get_indexes("document_analyses")}
         assert {

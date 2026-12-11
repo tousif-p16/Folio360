@@ -121,7 +121,23 @@ def test_phase2_alembic_0025_chain_and_offline_sql(
         script = ScriptDirectory.from_config(cfg)
 
         heads = script.get_heads()
-        assert heads == ["0030_document_visibility"]
+        assert heads == ["0031_taxonomy_destinations"]
+
+        rev31 = script.get_revision("0031_taxonomy_destinations")
+        assert rev31 is not None
+        assert rev31.down_revision == "0030_document_visibility"
+
+        rev30 = script.get_revision("0030_document_visibility")
+        assert rev30 is not None
+        assert rev30.down_revision == "0029_share_link_token_cipher"
+
+        rev29 = script.get_revision("0029_share_link_token_cipher")
+        assert rev29 is not None
+        assert rev29.down_revision == "0028_upload_destination"
+
+        rev28 = script.get_revision("0028_upload_destination")
+        assert rev28 is not None
+        assert rev28.down_revision == "0027_rejected_deleted_check"
 
         rev27 = script.get_revision("0027_rejected_deleted_check")
         assert rev27 is not None
@@ -136,6 +152,8 @@ def test_phase2_alembic_0025_chain_and_offline_sql(
         assert len(rev.revision) <= 32
         assert len(rev26.revision) <= 32
         assert len(rev27.revision) <= 32
+        assert len(rev28.revision) <= 32
+        assert len(rev29.revision) <= 32
         assert all(len(r.revision) <= 32 for r in script.walk_revisions())
         assert rev.down_revision == "0024_stage2b5_perf_indexes"
 
