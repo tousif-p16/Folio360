@@ -44,6 +44,8 @@ def _get_rapidocr_engine() -> Any:
 
             _RAPIDOCR_ENGINE = RapidOCR()
             return _RAPIDOCR_ENGINE
+        except ImportError:
+            return None
         except Exception as exc:
             _RAPIDOCR_INIT_FAILED = True
             logger.warning(
@@ -112,6 +114,8 @@ def _default_ocr_image_bytes(
                 return "", "ok"
             lines = [str(line[1]).strip() for line in res if line and len(line) >= 2 and line[1]]
             return normalize_document_text(" ".join(lines)), "ok"
+        except ImportError:
+            pass
         except Exception as exc:
             logger.warning("RapidOCR failed on image: exception=%s", type(exc).__name__)
             return "", "failed"
