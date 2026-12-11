@@ -180,7 +180,7 @@ def test_account_deletion_requires_verification_cleans_storage_and_cascades(
         )
         assert bad_pw.status_code == 401
 
-        # Valid deletion succeeds and revokes access immediately; documents enter pending_delete retention
+        # Valid deletion permanently deletes User A, cascades DB records, and cleans up storage immediately
         res_del = client.request(
             "DELETE",
             "/api/v1/account",
@@ -188,7 +188,7 @@ def test_account_deletion_requires_verification_cleans_storage_and_cascades(
             json={"confirm": "DELETE", "current_password": "StrongPassword!2026"},
         )
         assert res_del.status_code == 204
-        assert stored_file.exists()  # Preserved during retention window until worker purge_after
+        assert not stored_file.exists()
 
         # Token & document access are immediately invalid & User B untouched
         assert client.get("/api/v1/account", headers=headers_a).status_code == 401
@@ -197,19 +197,16 @@ def test_account_deletion_requires_verification_cleans_storage_and_cascades(
         assert res_b.status_code == 200
         assert res_b.json()["email"] == "del.b@example.com"
 
-        # After retention expires, storage purge deletes stored_file and finalizes User A deletion
-        from datetime import timedelta
         from sqlalchemy import select
-        from app.services.replication_service import process_expired_document_purges
+        from app.models.storage_purge import StoragePurgeJob
 
         with session_factory() as session:
-            doc_row = session.execute(select(Document).where(Document.id == doc_id)).scalar_one()
-            assert doc_row.storage_state == "pending_delete"
-            doc_row.deleted_at = datetime.now(timezone.utc) - timedelta(days=31)
-            doc_row.purge_after = datetime.now(timezone.utc) - timedelta(minutes=1)
-            session.commit()
-            assert process_expired_document_purges(session, settings=settings, limit=5) == 1
-        assert not stored_file.exists()
+            assert session.execute(select(User).where(User.id == user_a.id)).scalar_one_or_none() is None
+            assert session.execute(select(Document).where(Document.id == doc_id)).scalar_one_or_none() is None
+            purge_job = session.execute(
+                select(StoragePurgeJob).where(StoragePurgeJob.storage_key == storage_key)
+            ).scalar_one()
+            assert purge_job.status == "completed"
 
 
 def test_data_export_and_security_audit_log_isolation(

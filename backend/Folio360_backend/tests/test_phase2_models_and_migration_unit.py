@@ -121,7 +121,15 @@ def test_phase2_alembic_0025_chain_and_offline_sql(
         script = ScriptDirectory.from_config(cfg)
 
         heads = script.get_heads()
-        assert heads == ["0031_taxonomy_destinations"]
+        assert heads == ["0033_storage_purge_bucket_unique"]
+
+        rev33 = script.get_revision("0033_storage_purge_bucket_unique")
+        assert rev33 is not None
+        assert rev33.down_revision == "0032_storage_purge_queue"
+
+        rev32 = script.get_revision("0032_storage_purge_queue")
+        assert rev32 is not None
+        assert rev32.down_revision == "0031_taxonomy_destinations"
 
         rev31 = script.get_revision("0031_taxonomy_destinations")
         assert rev31 is not None

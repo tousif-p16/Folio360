@@ -315,51 +315,35 @@ def test_phase7_db_account_deletion_retention_and_safe_final_user_cleanup(
         u_susp.is_active = False
         db.commit()
 
-    # Account deletion on user A with 2 docs -> sets inactive + account_deletion_scheduled + pending_delete
+    # Account deletion on user A with 2 docs -> permanently deletes user & cascades docs, purges B2/Tigris via queue
     with session_factory() as db:
-        account_service.delete_user_account(
-            db,
-            user_id=deleted_user.id,
-            current_password="StrongPassword!2026",
-            settings=settings,
-        )
-
-    # Verify marker + immediate doc visibility blocked + objects still preserved
-    with session_factory() as db:
-        marker = db.execute(
-            select(SecurityAuditEvent).where(
-                SecurityAuditEvent.user_id == deleted_user.id,
-                SecurityAuditEvent.action == "account_deletion_scheduled",
+        with (
+            patch("app.services.replication_service.build_b2_storage", return_value=b2),
+            patch("app.services.replication_service.build_tigris_storage", return_value=tigris),
+        ):
+            account_service.delete_user_account(
+                db,
+                user_id=deleted_user.id,
+                current_password="StrongPassword!2026",
+                settings=settings,
             )
-        ).scalar_one_or_none()
-        assert marker is not None
 
-        # Expire only d1; d2 remains in grace period -> deleted_user MUST stay alive
-        row_d1 = db.execute(select(Document).where(Document.id == d1_id)).scalar_one()
-        row_d1.deleted_at = datetime.now(timezone.utc) - timedelta(days=31)
-        row_d1.purge_after = datetime.now(timezone.utc) - timedelta(minutes=1)
-        db.commit()
+    # Verify deleted_user & docs are gone, suspended_user's expired doc purges without deleting suspended_user, and StorageRecoveryEvent snapshot kept!
+    with session_factory() as db:
+        assert db.execute(select(User).where(User.id == deleted_user.id)).scalar_one_or_none() is None
+        assert db.execute(select(Document).where(Document.id == d1_id)).scalar_one_or_none() is None
+        assert db.execute(select(Document).where(Document.id == d2_id)).scalar_one_or_none() is None
+        assert d1.storage_key not in b2.objects
+        assert d1.storage_key not in tigris.objects
+        assert d2.storage_key not in b2.objects
+        assert d2.storage_key not in tigris.objects
 
         purged_step1 = process_expired_document_purges(
             db, settings=settings, limit=10, primary_storage=b2, replica_storage=tigris
         )
-        assert purged_step1 == 2  # d1 and d_susp purged
-        assert db.execute(select(User).where(User.id == deleted_user.id)).scalar_one_or_none() is not None
+        assert purged_step1 == 1  # d_susp purged
         assert db.execute(select(User).where(User.id == suspended_user.id)).scalar_one_or_none() is not None
         assert db.execute(select(Document).where(Document.id == d_susp_id)).scalar_one_or_none() is None
-
-        # Now expire final doc d2 -> both objects deleted AND deleted_user purged cleanly; StorageRecoveryEvent snapshot kept!
-        row_d2 = db.execute(select(Document).where(Document.id == d2_id)).scalar_one()
-        row_d2.deleted_at = datetime.now(timezone.utc) - timedelta(days=31)
-        row_d2.purge_after = datetime.now(timezone.utc) - timedelta(minutes=1)
-        db.commit()
-
-        purged_step2 = process_expired_document_purges(
-            db, settings=settings, limit=10, primary_storage=b2, replica_storage=tigris
-        )
-        assert purged_step2 == 1
-        assert db.execute(select(User).where(User.id == deleted_user.id)).scalar_one_or_none() is None
-        assert db.execute(select(User).where(User.id == suspended_user.id)).scalar_one_or_none() is not None
 
         audit_snap = db.execute(
             select(StorageRecoveryEvent).where(StorageRecoveryEvent.document_id_snapshot == d1_id)

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 import uuid
 
@@ -531,7 +532,7 @@ def test_phase3_recovery_service_success_mismatch_and_guards() -> None:
 
 
 def test_phase3_account_deletion_respects_retention_and_revokes_access() -> None:
-    """Account deletion with documents revokes access immediately and preserves retention (no immediate cloud delete)."""
+    """Account deletion permanently deletes user, enqueues durable B2/Tigris purges, and cleans up objects."""
     settings = _dual_cloud_settings(DOCUMENT_DELETE_RETENTION_DAYS=30)
     user = MagicMock()
     user.id = uuid.uuid4()
@@ -539,7 +540,8 @@ def test_phase3_account_deletion_respects_retention_and_revokes_access() -> None
     user.password_hash = "hashed"
     user.auth_version = 1
 
-    key = f"trusted/{user.id}/{uuid.uuid4()}"
+    doc_id = uuid.uuid4()
+    key = f"trusted/{user.id}/{doc_id}"
     b2 = InMemoryBackend(provider_name="b2")
     b2.objects[key] = b"pdf"
     tigris = InMemoryBackend(provider_name="tigris")
@@ -548,20 +550,34 @@ def test_phase3_account_deletion_respects_retention_and_revokes_access() -> None
     db = MagicMock()
     exec_results = [
         MagicMock(scalar_one_or_none=MagicMock(return_value=user)),  # user FOR UPDATE
-        MagicMock(all=MagicMock(return_value=[(key, "b2", "s3")])),  # doc_records
+        MagicMock(
+            all=MagicMock(
+                return_value=[
+                    SimpleNamespace(
+                        id=doc_id,
+                        storage_key=key,
+                        primary_provider="b2",
+                        primary_bucket="b2-primary",
+                        storage_backend="s3",
+                    )
+                ]
+            )
+        ),  # doc_records
+        MagicMock(scalars=MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))),  # replicas
         MagicMock(scalars=MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))),  # proj_img_keys
         MagicMock(scalar_one_or_none=MagicMock(return_value=None)),  # avatar_key
         MagicMock(),  # update RefreshSession
-        MagicMock(),  # update Document -> pending_delete
-        MagicMock(),  # update DocumentReplica -> retained
         MagicMock(),  # update DocumentReplica -> deleted
         MagicMock(),  # update AiSortJobItem -> failed
+        MagicMock(scalar_one_or_none=MagicMock(return_value=None)),  # enqueue primary purge check
+        MagicMock(scalar_one_or_none=MagicMock(return_value=None)),  # enqueue tigris purge check
     ]
     db.execute.side_effect = exec_results
 
     with (
         patch.object(account_service, "verify_password", return_value=True),
-        patch.object(account_service, "build_storage_backend", return_value=b2),
+        patch("app.services.replication_service.build_b2_storage", return_value=b2),
+        patch("app.services.replication_service.build_tigris_storage", return_value=tigris),
     ):
         account_service.delete_user_account(
             db,
@@ -571,13 +587,10 @@ def test_phase3_account_deletion_respects_retention_and_revokes_access() -> None
             settings=settings,
         )
 
-    # Access revoked immediately, user NOT hard-deleted while docs are in pending_delete retention
-    assert user.is_active is False
     assert user.auth_version == 2
-    db.delete.assert_not_called()
-    # B2 & Tigris copies remain intact for the 30-day retention window
-    assert key in b2.objects
-    assert key in tigris.objects
+    db.delete.assert_called_once_with(user)
+    assert key not in b2.objects
+    assert key not in tigris.objects
 
 
 def test_phase3_partial_purge_b2_failure_keeps_metadata_and_retries() -> None:

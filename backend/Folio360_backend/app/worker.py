@@ -17,7 +17,9 @@ from app.db.session import build_engine, build_sessionmaker
 from app.services.replication_service import (
     process_expired_document_purges,
     process_next_replication_job,
+    process_next_storage_purge_job,
     recover_abandoned_replication_jobs,
+    recover_abandoned_storage_purges,
 )
 
 logger = logging.getLogger("folio360.worker.storage")
@@ -46,18 +48,25 @@ def check_storage_worker_health(*, max_age_seconds: float = 60.0, path: Path = _
 
 
 def run_storage_worker_cycle(db: Session, *, settings: Settings) -> dict[str, int]:
-    """Execute one bounded cycle of abandoned-job recovery, replication, and expired purges."""
+    """Execute one bounded cycle of abandoned-job recovery, replication, and purges."""
     abandoned = recover_abandoned_replication_jobs(db)
+    abandoned_purges = recover_abandoned_storage_purges(db)
     replicated = 0
     while process_next_replication_job(db, settings=settings):
         replicated += 1
         if replicated >= 20:
             break
     purged = process_expired_document_purges(db, settings=settings, limit=10)
+    storage_purged = 0
+    while process_next_storage_purge_job(db, settings=settings):
+        storage_purged += 1
+        if storage_purged >= 20:
+            break
     return {
-        "abandoned_recovered": abandoned,
+        "abandoned_recovered": abandoned + abandoned_purges,
         "replicated": replicated,
         "purged": purged,
+        "storage_purged": storage_purged,
     }
 
 
@@ -98,7 +107,11 @@ def main() -> None:
             if cycle_ok:
                 _touch_heartbeat()
 
-            if stats["replicated"] == 0 and stats["purged"] == 0:
+            if (
+                stats["replicated"] == 0
+                and stats["purged"] == 0
+                and stats.get("storage_purged", 0) == 0
+            ):
                 stop_event.wait(5.0)
     finally:
         engine.dispose()

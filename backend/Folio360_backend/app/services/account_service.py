@@ -33,9 +33,14 @@ from app.models.refresh_session import RefreshSession
 from app.models.skill import Skill
 from app.models.user import User
 from app.services.email_service import send_email_change_verification_email
+from app.services.replication_service import (
+    enqueue_storage_purge_job,
+    execute_storage_purge_job,
+)
 from app.services.storage_service import (
     build_storage_backend,
     build_tigris_storage,
+    is_b2_configured,
     is_tigris_configured,
     resolve_document_storage,
 )
@@ -892,13 +897,33 @@ def delete_user_account(
 
     doc_records = list(
         db.execute(
-            select(Document.storage_key, Document.primary_provider, Document.storage_backend).where(
+            select(
+                Document.id,
+                Document.storage_key,
+                Document.primary_provider,
+                Document.primary_bucket,
+                Document.storage_backend,
+            ).where(
                 Document.user_id == user.id,
                 Document.storage_state != "deleted",
             )
         ).all()
     )
-    doc_count = len(doc_records)
+    doc_ids = [row.id for row in doc_records]
+    replica_by_doc_id: dict[uuid.UUID, DocumentReplica] = {}
+    if doc_ids:
+        for rep in (
+            db.execute(
+                select(DocumentReplica).where(
+                    DocumentReplica.document_id.in_(doc_ids),
+                    DocumentReplica.provider == "tigris",
+                )
+            )
+            .scalars()
+            .all()
+        ):
+            replica_by_doc_id[rep.document_id] = rep
+
     proj_img_keys = list(
         db.execute(
             select(ProjectImage.storage_key).where(ProjectImage.user_id == user.id)
@@ -924,38 +949,11 @@ def delete_user_account(
         .values(revoked_at=now, revoke_reason="account_deleted")
     )
 
-    if doc_count > 0:
-        # Preserve retention & durable dual-cloud cleanup: revoke access immediately,
-        # deactivate user so FK cascade does not destroy pending_delete documents,
-        # and place all active documents into recoverable pending_delete state.
-        purge_at = now + timedelta(days=settings.DOCUMENT_DELETE_RETENTION_DAYS)
-        user.is_active = False
-        db.execute(
-            update(Document)
-            .where(
-                Document.user_id == user.id,
-                Document.is_deleted.is_(False),
-            )
-            .values(
-                is_deleted=True,
-                storage_state="pending_delete",
-                deleted_at=now,
-                purge_after=purge_at,
-            )
-        )
-        user_doc_ids = select(Document.id).where(Document.user_id == user.id)
+    if doc_ids:
         db.execute(
             update(DocumentReplica)
             .where(
-                DocumentReplica.document_id.in_(user_doc_ids),
-                DocumentReplica.status == "completed",
-            )
-            .values(status="retained", next_retry_at=None, locked_at=None)
-        )
-        db.execute(
-            update(DocumentReplica)
-            .where(
-                DocumentReplica.document_id.in_(user_doc_ids),
+                DocumentReplica.document_id.in_(doc_ids),
                 DocumentReplica.status.in_(("pending", "processing", "retrying", "failed")),
             )
             .values(
@@ -968,7 +966,7 @@ def delete_user_account(
         db.execute(
             update(AiSortJobItem)
             .where(
-                AiSortJobItem.document_id.in_(user_doc_ids),
+                AiSortJobItem.document_id.in_(doc_ids),
                 AiSortJobItem.status.in_(("pending", "retrying")),
             )
             .values(
@@ -978,28 +976,269 @@ def delete_user_account(
                 last_error="account_deleted",
             )
         )
-        db.add(
-            SecurityAuditEvent(
-                user_id=user.id,
-                action="account_deletion_scheduled",
-                ip_address=None,
-                device_label="retention_pending",
+
+    # Enqueue durable, user-decoupled purge jobs BEFORE deleting user so external
+    # cleanup in B2, Tigris, and local/S3 storage survives permanent user removal.
+    purge_jobs = []
+    for doc_row in doc_records:
+        primary_provider = doc_row.primary_provider or (
+            "b2"
+            if doc_row.storage_backend == "s3" and is_b2_configured(settings)
+            else doc_row.storage_backend
+        )
+        primary_bucket = doc_row.primary_bucket or (
+            settings.B2_BUCKET_NAME
+            if primary_provider == "b2"
+            else (settings.S3_BUCKET_NAME if primary_provider == "s3" else None)
+        )
+        purge_jobs.append(
+            enqueue_storage_purge_job(
+                db,
+                provider=primary_provider,
+                bucket=primary_bucket,
+                storage_key=doc_row.storage_key,
+                owner_user_id=user.id,
+                object_kind="document",
+                document_id=doc_row.id,
             )
         )
-        db.commit()
-    else:
-        db.delete(user)
+        rep = replica_by_doc_id.get(doc_row.id)
+        if rep is not None and rep.status != "deleted":
+            purge_jobs.append(
+                enqueue_storage_purge_job(
+                    db,
+                    provider="tigris",
+                    bucket=rep.bucket or settings.TIGRIS_BUCKET_NAME,
+                    storage_key=rep.storage_key,
+                    owner_user_id=user.id,
+                    object_kind="document",
+                    document_id=doc_row.id,
+                )
+            )
+        elif is_tigris_configured(settings):
+            purge_jobs.append(
+                enqueue_storage_purge_job(
+                    db,
+                    provider="tigris",
+                    bucket=settings.TIGRIS_BUCKET_NAME,
+                    storage_key=doc_row.storage_key,
+                    owner_user_id=user.id,
+                    object_kind="document",
+                    document_id=doc_row.id,
+                )
+            )
+
+    default_provider = (
+        "b2"
+        if settings.STORAGE_BACKEND == "s3" and is_b2_configured(settings)
+        else settings.STORAGE_BACKEND
+    )
+    default_bucket = (
+        settings.B2_BUCKET_NAME
+        if default_provider == "b2"
+        else (settings.S3_BUCKET_NAME if default_provider == "s3" else None)
+    )
+    for key in proj_img_keys:
+        purge_jobs.append(
+            enqueue_storage_purge_job(
+                db,
+                provider=default_provider,
+                bucket=default_bucket,
+                storage_key=key,
+                owner_user_id=user.id,
+                object_kind="project_image",
+                document_id=None,
+            )
+        )
+    if avatar_key:
+        purge_jobs.append(
+            enqueue_storage_purge_job(
+                db,
+                provider=default_provider,
+                bucket=default_bucket,
+                storage_key=avatar_key,
+                owner_user_id=user.id,
+                object_kind="avatar",
+                document_id=None,
+            )
+        )
+
+    # Permanently delete the user record (cascading to OAuthAccount, profile,
+    # documents, replicas, refresh sessions, resumes, sharing, and audit events).
+    db.delete(user)
+    db.commit()
+
+    # Immediately attempt external object cleanup; any transient failures remain
+    # durably queued in storage_purge_jobs for worker retry.
+    if purge_jobs:
+        for job in purge_jobs:
+            execute_storage_purge_job(job, settings=settings)
         db.commit()
 
-    default_storage = build_storage_backend(settings)
-    cleanup_keys = [*proj_img_keys]
-    if avatar_key:
-        cleanup_keys.append(avatar_key)
-    for key in cleanup_keys:
-        try:
-            default_storage.delete_object(storage_key=key)
-        except Exception as exc:
-            logger.warning(
-                "Failed to delete stored object during account deletion: exception=%s",
-                type(exc).__name__,
+
+def purge_scheduled_inactive_account(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    settings: Settings,
+) -> bool:
+    """
+    Authorized cleanup for legacy inactive accounts that already confirmed deletion
+    (recorded `account_deletion_scheduled` under the prior retention workflow).
+    Refuses active users or suspended users lacking `account_deletion_scheduled`.
+    """
+    user = db.execute(
+        select(User).where(User.id == user_id, User.is_active.is_(False)).with_for_update()
+    ).scalar_one_or_none()
+    if user is None:
+        db.rollback()
+        return False
+
+    has_marker = (
+        db.execute(
+            select(SecurityAuditEvent.id)
+            .where(
+                SecurityAuditEvent.user_id == user_id,
+                SecurityAuditEvent.action == "account_deletion_scheduled",
             )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+    if not has_marker:
+        db.rollback()
+        return False
+
+    doc_records = list(
+        db.execute(
+            select(
+                Document.id,
+                Document.storage_key,
+                Document.primary_provider,
+                Document.primary_bucket,
+                Document.storage_backend,
+            ).where(
+                Document.user_id == user.id,
+                Document.storage_state != "deleted",
+            )
+        ).all()
+    )
+    doc_ids = [row.id for row in doc_records]
+    replica_by_doc_id: dict[uuid.UUID, DocumentReplica] = {}
+    if doc_ids:
+        for rep in (
+            db.execute(
+                select(DocumentReplica).where(
+                    DocumentReplica.document_id.in_(doc_ids),
+                    DocumentReplica.provider == "tigris",
+                )
+            )
+            .scalars()
+            .all()
+        ):
+            replica_by_doc_id[rep.document_id] = rep
+
+    proj_img_keys = list(
+        db.execute(select(ProjectImage.storage_key).where(ProjectImage.user_id == user.id))
+        .scalars()
+        .all()
+    )
+    avatar_key = db.execute(
+        select(UserProfile.avatar_storage_key).where(
+            UserProfile.user_id == user.id,
+            UserProfile.avatar_storage_key.is_not(None),
+        )
+    ).scalar_one_or_none()
+
+    purge_jobs = []
+    for doc_row in doc_records:
+        primary_provider = doc_row.primary_provider or (
+            "b2"
+            if doc_row.storage_backend == "s3" and is_b2_configured(settings)
+            else doc_row.storage_backend
+        )
+        primary_bucket = doc_row.primary_bucket or (
+            settings.B2_BUCKET_NAME
+            if primary_provider == "b2"
+            else (settings.S3_BUCKET_NAME if primary_provider == "s3" else None)
+        )
+        purge_jobs.append(
+            enqueue_storage_purge_job(
+                db,
+                provider=primary_provider,
+                bucket=primary_bucket,
+                storage_key=doc_row.storage_key,
+                owner_user_id=user.id,
+                object_kind="document",
+                document_id=doc_row.id,
+            )
+        )
+        rep = replica_by_doc_id.get(doc_row.id)
+        if rep is not None and rep.status != "deleted":
+            purge_jobs.append(
+                enqueue_storage_purge_job(
+                    db,
+                    provider="tigris",
+                    bucket=rep.bucket or settings.TIGRIS_BUCKET_NAME,
+                    storage_key=rep.storage_key,
+                    owner_user_id=user.id,
+                    object_kind="document",
+                    document_id=doc_row.id,
+                )
+            )
+        elif is_tigris_configured(settings):
+            purge_jobs.append(
+                enqueue_storage_purge_job(
+                    db,
+                    provider="tigris",
+                    bucket=settings.TIGRIS_BUCKET_NAME,
+                    storage_key=doc_row.storage_key,
+                    owner_user_id=user.id,
+                    object_kind="document",
+                    document_id=doc_row.id,
+                )
+            )
+
+    default_provider = (
+        "b2"
+        if settings.STORAGE_BACKEND == "s3" and is_b2_configured(settings)
+        else settings.STORAGE_BACKEND
+    )
+    default_bucket = (
+        settings.B2_BUCKET_NAME
+        if default_provider == "b2"
+        else (settings.S3_BUCKET_NAME if default_provider == "s3" else None)
+    )
+    for key in proj_img_keys:
+        purge_jobs.append(
+            enqueue_storage_purge_job(
+                db,
+                provider=default_provider,
+                bucket=default_bucket,
+                storage_key=key,
+                owner_user_id=user.id,
+                object_kind="project_image",
+                document_id=None,
+            )
+        )
+    if avatar_key:
+        purge_jobs.append(
+            enqueue_storage_purge_job(
+                db,
+                provider=default_provider,
+                bucket=default_bucket,
+                storage_key=avatar_key,
+                owner_user_id=user.id,
+                object_kind="avatar",
+                document_id=None,
+            )
+        )
+
+    db.delete(user)
+    db.commit()
+
+    if purge_jobs:
+        for job in purge_jobs:
+            execute_storage_purge_job(job, settings=settings)
+        db.commit()
+    return True

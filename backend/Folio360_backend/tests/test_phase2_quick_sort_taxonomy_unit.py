@@ -147,7 +147,7 @@ def test_phase2_migration_0029_offline_sql_upgrade_and_downgrade(
         cfg = Config(str(PROJECT_ROOT / "alembic.ini"))
         cfg.set_main_option("script_location", str(PROJECT_ROOT / "alembic"))
         script = ScriptDirectory.from_config(cfg)
-        assert script.get_heads() == ["0031_taxonomy_destinations"]
+        assert script.get_heads() == ["0033_storage_purge_bucket_unique"]
 
         command.upgrade(cfg, "0030_document_visibility:0031_taxonomy_destinations", sql=True)
         up_sql = capsys.readouterr().out
