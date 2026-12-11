@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
@@ -16,6 +16,19 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children }) => {
   const location = useLocation();
   const isHome = location.pathname === '/';
 
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
   const navLinks = [
     { label: 'Home', href: '/', isRoute: true },
     { label: 'Features', href: isHome ? '#features' : '/#features', isRoute: false },
@@ -26,7 +39,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children }) => {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-main)] text-[var(--text-primary)]">
       <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/90 backdrop-blur-sm">
-        <div className="mx-auto flex h-[72px] max-w-[1320px] items-center justify-between px-6 md:px-10">
+        <div className="mx-auto flex h-[60px] md:h-[72px] max-w-[1320px] items-center justify-between px-4 sm:px-6 md:px-10">
           <FolioLogo to="/" />
 
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-8">
@@ -84,14 +97,14 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children }) => {
             )}
           </div>
 
-          <div className="flex md:hidden items-center gap-2.5">
+          <div className="flex md:hidden items-center gap-2">
             <ThemeToggle />
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileOpen}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-medium)] text-[var(--text-primary)] cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-medium)] text-[var(--text-primary)] cursor-pointer"
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -99,15 +112,15 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children }) => {
         </div>
 
         {mobileOpen && (
-          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-main)] px-6 py-5">
-            <nav className="flex flex-col gap-4">
+          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-main)] px-4 sm:px-6 py-4 f360-safe-bottom">
+            <nav className="flex flex-col gap-1">
               {navLinks.map((item) =>
                 item.isRoute ? (
                   <Link
                     key={item.label}
                     to={item.href}
                     onClick={() => setMobileOpen(false)}
-                    className="text-sm font-medium text-[var(--text-primary)]"
+                    className="flex min-h-[44px] items-center rounded-lg px-2 text-sm font-medium text-[var(--text-primary)] active:bg-[var(--bg-secondary)]"
                   >
                     {item.label}
                   </Link>
@@ -116,7 +129,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children }) => {
                     key={item.label}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
-                    className="text-sm text-[var(--text-secondary)]"
+                    className="flex min-h-[44px] items-center rounded-lg px-2 text-sm text-[var(--text-secondary)] active:bg-[var(--bg-secondary)]"
                   >
                     {item.label}
                   </a>

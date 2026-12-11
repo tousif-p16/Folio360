@@ -407,7 +407,7 @@ export const CertificatesPage: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-7 px-4 py-8 pb-16 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-6 sm:space-y-7 px-4 py-6 pb-16 sm:px-6 sm:py-8">
       {/* Header */}
       <header className="flex flex-col gap-5 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -420,7 +420,7 @@ export const CertificatesPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap sm:gap-2.5 sm:shrink-0">
           <PillButton
             variant="secondary"
             onClick={() => {
@@ -428,6 +428,7 @@ export const CertificatesPage: React.FC = () => {
               setAchModalOpen(true);
               setActionBanner(null);
             }}
+            className="min-h-[42px] sm:min-h-0"
           >
             <Trophy className="h-3.5 w-3.5" />
             Add Achievement
@@ -438,6 +439,7 @@ export const CertificatesPage: React.FC = () => {
               setCertModalOpen(true);
               setActionBanner(null);
             }}
+            className="min-h-[42px] sm:min-h-0"
           >
             <Plus className="h-4 w-4" />
             Add Certificate
@@ -505,12 +507,12 @@ export const CertificatesPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap items-center gap-2 overflow-x-auto f360-scroll-x pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
             <select
               aria-label="Filter by visibility"
               value={visibilityFilter}
               onChange={(e) => setVisibilityFilter(e.target.value as VisibilityFilter)}
-              className="h-10 cursor-pointer rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+              className="h-10 shrink-0 cursor-pointer rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] pl-3 pr-8 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
             >
               <option value="all">All visibility</option>
               <option value="public">Public only</option>
@@ -521,7 +523,7 @@ export const CertificatesPage: React.FC = () => {
               aria-label="Filter by category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-10 cursor-pointer rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+              className="h-10 shrink-0 cursor-pointer rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] pl-3 pr-8 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
             >
               <option value="all">All categories</option>
               {categoryOptions.map((opt) => (
@@ -535,14 +537,14 @@ export const CertificatesPage: React.FC = () => {
               aria-label="Sort records"
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
-              className="h-10 cursor-pointer rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+              className="h-10 shrink-0 cursor-pointer rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)] pl-3 pr-8 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
             >
               <option value="featured">Sort: Featured &amp; Order</option>
               <option value="newest">Sort: Most Recent</option>
               <option value="title">Sort: Title (A–Z)</option>
             </select>
 
-            <div className="inline-flex overflow-hidden rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)]">
+            <div className="inline-flex shrink-0 overflow-hidden rounded-lg border border-[var(--border-medium)] bg-[var(--bg-main)]">
               <button
                 type="button"
                 aria-label="Grid view"
@@ -943,7 +945,7 @@ export const CertificatesPage: React.FC = () => {
                         onClick={() => setSelectedDocId(doc.id)}
                         aria-label="Edit record"
                         title="Edit"
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--text-primary)]"
+                        className="flex h-9 w-9 sm:h-7 sm:w-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--text-primary)]"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -952,7 +954,7 @@ export const CertificatesPage: React.FC = () => {
                         onClick={() => setConfirmDeleteKey(itemKey)}
                         aria-label="Delete record"
                         title="Delete"
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)]"
+                        className="flex h-9 w-9 sm:h-7 sm:w-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

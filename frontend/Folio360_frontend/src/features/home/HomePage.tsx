@@ -130,28 +130,29 @@ export const HomePage: React.FC = () => {
           <StrandCanvas variant="hero" className="h-full w-full" />
         </div>
 
-        <div className="relative z-10 mx-auto flex min-h-[calc(100vh-72px)] max-w-[1320px] flex-col justify-between px-6 pt-16 pb-10 md:px-10 md:pt-24 md:pb-12">
+        <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-60px)] md:min-h-[calc(100vh-72px)] max-w-[1320px] flex-col justify-between px-4 pt-10 pb-8 sm:px-6 sm:pt-16 sm:pb-10 md:px-10 md:pt-24 md:pb-12">
           <div className="max-w-[820px] f360-hero-reveal">
             <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--text-secondary)]">
               A DIGITAL IDENTITY PLATFORM — 001
             </p>
 
-            <h1 className="mt-6 font-serif text-[3.15rem] leading-[1.03] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[4.2rem] lg:text-[4.85rem]">
+            <h1 className="mt-5 sm:mt-6 font-serif text-[2.45rem] leading-[1.05] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[4.2rem] lg:text-[4.85rem]">
               Everything you&rsquo;ve built.
               <br />
               <span className="italic font-normal">Everything that makes you.</span>
             </h1>
 
-            <p className="mt-7 max-w-[440px] text-[15px] leading-[1.65] text-[var(--text-secondary)] md:text-base">
+            <p className="mt-5 sm:mt-7 max-w-[440px] text-[15px] leading-[1.65] text-[var(--text-secondary)] md:text-base">
               Your education, projects, skills, experiences and achievements&mdash;connected in
               one place.
             </p>
 
-            <div className="mt-9 flex flex-wrap items-center gap-6">
+            <div className="mt-8 sm:mt-9 flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
               <PillButton
                 to={isAuthenticated ? '/workspace' : '/auth/register'}
                 variant="primary"
                 size="lg"
+                className="w-full sm:w-auto"
               >
                 {isAuthenticated ? 'Open your Workspace' : 'Create your Identity'}
                 <ArrowUpRight className="h-4 w-4" />
@@ -159,7 +160,7 @@ export const HomePage: React.FC = () => {
 
               <a
                 href="#features"
-                className="inline-flex items-center gap-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--text-secondary)]"
+                className="inline-flex min-h-[40px] items-center gap-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--text-secondary)]"
               >
                 Explore the Platform
                 <ArrowRight className="h-4 w-4" />
@@ -170,7 +171,7 @@ export const HomePage: React.FC = () => {
           {/* Bottom numbered navigation strip: 01 / Education ... 06 / More */}
           <nav
             aria-label="Platform chapters"
-            className="mt-16 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-3 lg:grid-cols-6"
+            className="mt-12 sm:mt-16 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-[var(--border-subtle)] pt-5 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-3 sm:pt-6 lg:grid-cols-6"
           >
             {PLATFORM_PILLARS.map((item) => {
               const isSelected = activePillarKey === item.key;
@@ -200,7 +201,7 @@ export const HomePage: React.FC = () => {
         id="features"
         className="border-b border-[var(--border-subtle)] bg-[var(--bg-main)]"
       >
-        <div className="mx-auto max-w-[1320px] px-6 py-20 md:px-10 md:py-28">
+        <div className="mx-auto max-w-[1320px] px-4 py-14 sm:px-6 sm:py-20 md:px-10 md:py-28">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div>
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--text-secondary)]">

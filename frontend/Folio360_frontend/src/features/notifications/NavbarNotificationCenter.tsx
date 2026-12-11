@@ -126,7 +126,7 @@ export const NavbarNotificationCenter: React.FC<NavbarNotificationCenterProps> =
         onClick={onToggle}
         aria-label="Recent activity and reviews"
         aria-expanded={open}
-        className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="relative flex h-10 w-10 sm:h-9 sm:w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         <Bell className="h-4 w-4" strokeWidth={1.75} />
         {unreadCount > 0 ? (
@@ -150,7 +150,7 @@ export const NavbarNotificationCenter: React.FC<NavbarNotificationCenterProps> =
           data-testid="navbar-notification-toast"
           onMouseEnter={pauseAutoDismiss}
           onMouseLeave={resumeAutoDismiss}
-          className="f360-popdown-reveal absolute right-0 top-full z-50 mt-2.5 w-[min(calc(100vw-2rem),22rem)] overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)]/95 shadow-2xl backdrop-blur-md"
+          className="f360-popdown-reveal fixed inset-x-3 top-[64px] z-50 overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)]/95 shadow-2xl backdrop-blur-md sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-[22rem]"
         >
           <div className={`h-0.5 w-full ${activeToastMeta.accentBarClass}`} />
           <div className="flex items-start gap-3 p-3.5 pr-3">
@@ -183,7 +183,7 @@ export const NavbarNotificationCenter: React.FC<NavbarNotificationCenterProps> =
       {open && (
         <div
           data-testid="navbar-notification-panel"
-          className="f360-popdown-reveal absolute right-0 z-50 mt-2 w-[min(calc(100vw-2rem),22rem)] overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl"
+          className="f360-popdown-reveal fixed inset-x-3 top-[64px] z-50 overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[22rem]"
         >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40 px-4 py-3">
             <div className="flex items-center gap-2">

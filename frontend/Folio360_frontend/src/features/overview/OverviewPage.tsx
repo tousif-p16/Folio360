@@ -120,7 +120,7 @@ export const OverviewPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[1120px] px-6 py-10 md:px-10">
+      <div className="mx-auto max-w-[1120px] px-4 py-6 sm:px-6 sm:py-10 md:px-10">
         <LoadingState label="Loading dashboard overview" />
       </div>
     );
@@ -128,7 +128,7 @@ export const OverviewPage: React.FC = () => {
 
   if (error || !data) {
     return (
-      <div className="mx-auto max-w-[1120px] px-6 py-10 md:px-10">
+      <div className="mx-auto max-w-[1120px] px-4 py-6 sm:px-6 sm:py-10 md:px-10">
         <ErrorState error={error} onRetry={refetch} />
       </div>
     );
@@ -137,6 +137,13 @@ export const OverviewPage: React.FC = () => {
   const avatarUrl = resolveAvatarUrl(user?.avatar_url ?? data.avatar_url ?? null);
   const displayName = user?.full_name || data.first_name;
   const profileSlug = data.slug || user?.slug || '';
+  const initials = displayName
+    .split(' ')
+    .map((part) => part[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
   const visibleActivities = data.recent_activity.slice(0, MAX_OVERVIEW_ACTIVITY);
 
   const quickActions: QuickActionItem[] = [
@@ -151,20 +158,50 @@ export const OverviewPage: React.FC = () => {
   ];
 
   return (
-    <div className="relative min-h-[calc(100vh-68px)] overflow-hidden">
-      <div className="relative z-10 mx-auto max-w-[1120px] px-6 py-8 md:px-10 md:py-10">
-        {/* Personalized Greeting */}
-        <div className="max-w-xl">
-          <h1 className="font-serif text-4xl leading-tight tracking-[-0.01em] text-[var(--text-primary)] md:text-[2.75rem]">
-            {getGreeting()}, {data.first_name}.
-          </h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Continue building your digital identity.
-          </p>
+    <div className="relative min-h-[calc(100dvh-58px)] md:min-h-[calc(100vh-68px)] overflow-hidden">
+      <div className="relative z-10 mx-auto max-w-[1120px] px-4 py-5 sm:px-6 sm:py-8 md:px-10 md:py-10">
+        {/* Personalized Greeting + Compact Mobile Identity Card */}
+        <div className="flex flex-col gap-4 sm:gap-5">
+          <div className="max-w-xl">
+            <h1 className="font-serif text-[2rem] leading-[1.12] tracking-[-0.01em] text-[var(--text-primary)] sm:text-4xl md:text-[2.75rem]">
+              {getGreeting()}, {data.first_name}.
+            </h1>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              Continue building your digital identity.
+            </p>
+          </div>
+
+          <Link
+            to="/workspace/profile"
+            className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/95 p-3 active:bg-[var(--bg-secondary)] lg:hidden"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={`${displayName} profile portrait`}
+                  className="h-11 w-11 shrink-0 rounded-full border border-[var(--border-medium)] object-cover"
+                />
+              ) : (
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-medium)] bg-[var(--bg-secondary)] font-serif text-base text-[var(--text-primary)]">
+                  {initials}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                  {displayName}
+                </p>
+                <p className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                  {profileSlug ? `folio360.in/@${profileSlug}` : 'Set up your public handle'}
+                </p>
+              </div>
+            </div>
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+          </Link>
         </div>
 
         {/* Editorial 3-column layout */}
-        <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <div className="mt-6 sm:mt-8 grid grid-cols-1 gap-7 sm:gap-8 lg:grid-cols-12">
           {/* Left profile visual card: uploaded photo replaces the card strand animation; removing restores it */}
           <div className="hidden lg:block lg:col-span-3">
             <div className="relative h-[320px] w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
@@ -231,7 +268,7 @@ export const OverviewPage: React.FC = () => {
                       <Link
                         key={item.key}
                         to={item.action_route}
-                        className="group flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-4 py-2.5 text-sm transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-secondary)]/55"
+                        className="group flex min-h-[46px] items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-4 py-2.5 text-sm transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-secondary)]/55 active:bg-[var(--bg-secondary)]/80"
                       >
                         <span className="flex items-center gap-3 text-[var(--text-primary)]">
                           <Icon
@@ -303,7 +340,7 @@ export const OverviewPage: React.FC = () => {
                 {quickActions.map((action) => {
                   const Icon = action.icon;
                   const rowClass =
-                    'group flex w-full items-center justify-between rounded-sm py-3 text-left text-sm text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-main)] cursor-pointer';
+                    'group flex min-h-[46px] w-full items-center justify-between rounded-sm py-3 text-left text-sm text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] active:bg-[var(--bg-secondary)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-main)] cursor-pointer';
                   if (action.to) {
                     return (
                       <Link key={action.label} to={action.to} className={rowClass}>
@@ -354,7 +391,7 @@ export const OverviewPage: React.FC = () => {
         {/* Compact Recent Documents */}
         <section
           aria-labelledby="recent-docs-heading"
-          className="mt-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/95 p-5"
+          className="mt-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/95 p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2
@@ -363,25 +400,25 @@ export const OverviewPage: React.FC = () => {
             >
               Recent Documents ({docsTotal ?? recentDocs.length})
             </h2>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setUploadModalOpen(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-xs text-[var(--text-primary)] hover:text-[var(--accent)]"
+                className="inline-flex min-h-[36px] sm:min-h-0 cursor-pointer items-center gap-1.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:text-[var(--accent)]"
               >
                 <Upload className="h-3.5 w-3.5" />
                 Upload
               </button>
               <Link
                 to="/workspace/documents/ai-sort"
-                className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--accent)] hover:opacity-80"
+                className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1.5 py-1 font-mono text-xs text-[var(--accent)] hover:opacity-80"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 AI Sort
               </Link>
               <Link
                 to="/workspace/documents"
-                className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1 py-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 Open Vault
                 <ArrowUpRight className="h-3.5 w-3.5" />

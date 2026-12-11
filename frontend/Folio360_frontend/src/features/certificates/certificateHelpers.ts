@@ -74,7 +74,7 @@ export function getVerificationStatusMeta(status: Certificate['verification_stat
 
 export function formatCredentialDate(iso?: string | null): string | null {
   if (!iso) return null;
-  const parsed = new Date(`${iso}T00:00:00`);
+  const parsed = new Date(iso.includes('T') ? iso : `${iso}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return iso;
   return parsed.toLocaleDateString(undefined, {
     month: 'short',

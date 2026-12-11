@@ -590,7 +590,7 @@ export const AiSortPopdownNotification: React.FC = () => {
     <aside
       aria-label="AI Sort upload notification"
       data-testid="ai-sort-popdown-notification"
-      className="f360-popdown-reveal fixed right-4 top-[78px] z-40 w-[min(calc(100vw-2rem),24rem)] sm:right-6"
+      className="f360-popdown-reveal fixed inset-x-3 top-[64px] z-40 sm:inset-x-auto sm:right-6 sm:top-[78px] sm:w-[24rem]"
     >
       <div className="group relative overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)]/95 shadow-2xl backdrop-blur-md transition-colors hover:border-[var(--border-accent)]">
         <button
@@ -677,7 +677,7 @@ export const AiSortPopdownNotification: React.FC = () => {
           type="button"
           aria-label="Dismiss AI Sort notification"
           onClick={dismissNotification}
-          className="absolute right-2.5 top-2.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+          className="absolute right-2 top-2 flex h-8 w-8 sm:h-6 sm:w-6 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
         >
           <X className="h-3.5 w-3.5" />
         </button>

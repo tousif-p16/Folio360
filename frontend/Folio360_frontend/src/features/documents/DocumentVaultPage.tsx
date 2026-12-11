@@ -349,7 +349,7 @@ export const DocumentVaultPage: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-4 py-8 pb-16 sm:px-6">
+    <div className="mx-auto max-w-4xl space-y-6 sm:space-y-8 px-4 py-6 pb-16 sm:px-6 sm:py-8">
       {/* Editorial Header */}
       <header className="flex flex-col gap-5 border-b border-[var(--border-subtle)] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -363,16 +363,20 @@ export const DocumentVaultPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-[auto_1fr] items-center gap-2.5 sm:flex sm:flex-wrap sm:shrink-0">
           <PillButton
             variant="secondary"
             size="sm"
             onClick={() => void loadVault()}
+            className="min-h-[42px] sm:min-h-0"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
           </PillButton>
-          <PillButton onClick={() => setUploadOpen((prev) => !prev)}>
+          <PillButton
+            onClick={() => setUploadOpen((prev) => !prev)}
+            className="min-h-[42px] sm:min-h-0"
+          >
             <Upload className="h-4 w-4" />
             {uploadOpen ? 'Close Upload' : 'Upload Document'}
           </PillButton>
@@ -479,7 +483,7 @@ export const DocumentVaultPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap items-center gap-2 overflow-x-auto f360-scroll-x pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
             <select
               aria-label="Filter by upload destination"
               value={destinationFilter}
@@ -488,7 +492,7 @@ export const DocumentVaultPage: React.FC = () => {
                   e.target.value as DocumentUploadDestination | 'all',
                 )
               }
-              className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+              className="shrink-0 min-h-[38px] sm:min-h-0 rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] pl-3.5 pr-7 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
             >
               <option value="all">All Destinations</option>
               {DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => (
@@ -504,7 +508,7 @@ export const DocumentVaultPage: React.FC = () => {
               onChange={(e) =>
                 setCategoryFilter(e.target.value as DocumentCategory | 'all')
               }
-              className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+              className="shrink-0 min-h-[38px] sm:min-h-0 rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] pl-3.5 pr-7 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
             >
               <option value="all">All Categories</option>
               {categories.map((cat) => (
@@ -522,7 +526,7 @@ export const DocumentVaultPage: React.FC = () => {
                   e.target.value as DocumentProcessingStatus | 'all',
                 )
               }
-              className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+              className="shrink-0 min-h-[38px] sm:min-h-0 rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] pl-3.5 pr-7 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
             >
               {STATUS_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -537,7 +541,7 @@ export const DocumentVaultPage: React.FC = () => {
               onChange={(e) =>
                 setSortBy(e.target.value as 'newest' | 'oldest' | 'title')
               }
-              className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+              className="shrink-0 min-h-[38px] sm:min-h-0 rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] pl-3.5 pr-7 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
             >
               <option value="newest">Newest first</option>
               <option value="oldest">Oldest first</option>

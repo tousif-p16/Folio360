@@ -397,6 +397,7 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
         title="Select multiple files to upload and sort with AI"
         disabled={uploading || Boolean(aiSortNotification?.isBatchBusy)}
         onClick={() => aiSortMultiInputRef.current?.click()}
+        className="min-h-[42px] sm:min-h-0"
       >
         <Sparkles className="h-3.5 w-3.5" />
         AI Sort
@@ -410,6 +411,7 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
       size="sm"
       disabled={!selectedFile || uploading}
       onClick={() => void handleUpload()}
+      className="min-h-[42px] sm:min-h-0"
     >
       {uploading ? (
         <>
@@ -442,7 +444,7 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
             accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             onChange={handleFileChange}
             disabled={uploading}
-            className="block h-10 w-full cursor-pointer rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] file:mr-2.5 file:cursor-pointer file:rounded-full file:border file:border-[var(--border-medium)] file:bg-[var(--bg-secondary)] file:px-3 file:py-1 file:text-xs file:font-medium file:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="block min-h-[42px] sm:h-10 w-full cursor-pointer rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] file:mr-2.5 file:cursor-pointer file:rounded-full file:border file:border-[var(--border-medium)] file:bg-[var(--bg-secondary)] file:px-3 file:py-1 file:text-xs file:font-medium file:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
           />
         </div>
 
@@ -457,7 +459,7 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
             onChange={(e) => setTitle(e.target.value)}
             disabled={uploading}
             placeholder="e.g., Semester V Marksheet"
-            className="h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
+            className="min-h-[42px] sm:h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
           />
         </div>
 
@@ -477,7 +479,7 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
                 setUploadDestination(e.target.value as DocumentUploadDestination)
               }
               disabled={uploading}
-              className="h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
+              className="min-h-[42px] sm:h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
             >
               {DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -502,7 +504,7 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
               value={category}
               onChange={(e) => setCategory(e.target.value as DocumentCategory)}
               disabled={uploading}
-              className="h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
+              className="min-h-[42px] sm:h-10 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none disabled:opacity-50"
             >
               {orderedCategoryOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -583,14 +585,14 @@ export const DocumentUploadWidget: React.FC<DocumentUploadWidgetProps> = ({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="text-xs text-[var(--text-secondary)]">
           {selectedFile
             ? `Selected: ${selectedFile.name} (${formatFileSize(selectedFile.size)})`
             : 'Accepted: PDF, JPEG, or PNG (max 10 MB).'}
         </div>
         {!renderFooter && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             {aiSortControl}
             {uploadButton}
           </div>

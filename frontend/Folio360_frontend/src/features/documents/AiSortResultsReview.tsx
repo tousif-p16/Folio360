@@ -520,8 +520,8 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
 
                 {/* Type, Category & Destination Correction & Confirm Row */}
                 <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-3 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <div className="flex items-center gap-2">
+                  <div className="grid grid-cols-1 gap-2.5 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                       <label
                         htmlFor={`ai-sort-type-${result.document_id}`}
                         className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
@@ -536,7 +536,7 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
                         onChange={(e) =>
                           onDocumentTypeDraftChange?.(result.document_id, e.target.value)
                         }
-                        className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+                        className="w-full sm:w-auto min-h-[40px] sm:min-h-0 rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
                       >
                         {!getCanonicalDocumentTypeOption(chosenDocumentType) && (
                           <option value={chosenDocumentType}>
@@ -559,7 +559,7 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
                       </select>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                       <label
                         htmlFor={`ai-sort-cat-${result.document_id}`}
                         className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
@@ -577,7 +577,7 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
                             e.target.value as DocumentCategory,
                           )
                         }
-                        className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+                        className="w-full sm:w-auto min-h-[40px] sm:min-h-0 rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
                       >
                         {categoryOptions.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -587,7 +587,7 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
                       </select>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                       <label
                         htmlFor={`ai-sort-dest-${result.document_id}`}
                         className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-secondary)]"
@@ -605,7 +605,7 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
                             e.target.value as DocumentUploadDestination,
                           )
                         }
-                        className="rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+                        className="w-full sm:w-auto min-h-[40px] sm:min-h-0 rounded-full border border-[var(--border-medium)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
                       >
                         {DOCUMENT_UPLOAD_DESTINATION_OPTIONS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -633,6 +633,7 @@ export const AiSortResultsReview: React.FC<AiSortResultsReviewProps> = ({
                     size="sm"
                     disabled={confirming || result.status !== 'completed'}
                     onClick={() => onConfirmSingle(result.document_id)}
+                    className="w-full sm:w-auto min-h-[42px] sm:min-h-0"
                   >
                     <Check className="h-3.5 w-3.5" />
                     {alreadyConfirmedSame ? 'Re-confirm category' : 'Confirm category'}

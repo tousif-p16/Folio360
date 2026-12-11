@@ -31,6 +31,7 @@ import { NavbarNotificationCenter } from '@/features/notifications/NavbarNotific
 import { NotificationProvider } from '@/features/notifications/NotificationContext';
 import { resolveAvatarUrl } from '@/features/profile/profileHelpers';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { useIsMobileViewport } from '@/hooks/useIsMobileViewport';
 import { analyticsService } from '@/services/api';
 import type { ApiClientError } from '@/services/http';
 import type { DashboardSummary } from '@/types/api';
@@ -66,6 +67,7 @@ export const WorkspaceLayout: React.FC = () => {
   const { user, logout, logoutAll } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const isMobileViewport = useIsMobileViewport();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -92,6 +94,36 @@ export const WorkspaceLayout: React.FC = () => {
     window.addEventListener('folio360:dashboard-invalidate', onInvalidate);
     return () => window.removeEventListener('folio360:dashboard-invalidate', onInvalidate);
   }, [refetchDashboard]);
+
+  // Close mobile drawer on route transitions and reset when returning to desktop
+  useEffect(() => {
+    setSidebarOpen(false);
+    setActivityOpen(false);
+    setUserMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isMobileViewport && sidebarOpen) {
+      setSidebarOpen(false);
+    }
+  }, [isMobileViewport, sidebarOpen]);
+
+  // Lock background scrolling and bind Escape while the mobile drawer is open
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sidebarOpen]);
 
   const outletContext = useMemo<WorkspaceOutletContext>(
     () => ({
@@ -127,7 +159,7 @@ export const WorkspaceLayout: React.FC = () => {
     navigate('/');
   };
 
-  const renderNavLinks = (onNavigate?: () => void) => (
+  const renderNavLinks = (onNavigate?: () => void, mobile = false) => (
     <nav aria-label="Workspace navigation" className="flex flex-col gap-1">
       {SIDEBAR_ITEMS.map((item) => {
         const Icon = item.icon;
@@ -138,7 +170,9 @@ export const WorkspaceLayout: React.FC = () => {
             end={item.end}
             onClick={onNavigate}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] transition-colors ${
+              `flex items-center gap-3 rounded-lg transition-colors ${
+                mobile ? 'min-h-[44px] px-3.5 py-2.5 text-[15px]' : 'px-3 py-2 text-[13.5px]'
+              } ${
                 isActive
                   ? 'font-medium text-[var(--text-primary)] border border-[var(--border-subtle)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 border border-transparent'
@@ -160,13 +194,13 @@ export const WorkspaceLayout: React.FC = () => {
         <div className="min-h-screen flex flex-col overflow-x-clip bg-[var(--bg-main)] text-[var(--text-primary)]">
           <AiSortPopdownNotification />
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/95 px-4 md:px-8 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 flex h-[58px] md:h-[68px] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/95 px-3.5 sm:px-6 md:px-8 backdrop-blur-sm">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
             aria-label="Open workspace menu"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-primary)] lg:hidden cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-primary)] lg:hidden cursor-pointer"
           >
             <Menu className="h-4 w-4" />
           </button>
@@ -231,7 +265,7 @@ export const WorkspaceLayout: React.FC = () => {
             </button>
 
             {userMenuOpen && (
-              <div className="absolute right-0 mt-2 w-60 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] p-2 shadow-lg">
+              <div className="absolute right-0 mt-2 w-[min(calc(100vw-1.5rem),15rem)] rounded-xl border border-[var(--border-medium)] bg-[var(--bg-main)] p-2 shadow-lg">
                 <div className="border-b border-[var(--border-subtle)] px-3 py-2.5">
                   <p className="text-sm font-medium text-[var(--text-primary)]">
                     {displayName}
@@ -245,7 +279,7 @@ export const WorkspaceLayout: React.FC = () => {
                   <Link
                     to="/workspace/profile"
                     onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
                   >
                     <User className="h-3.5 w-3.5" />
                     Profile
@@ -253,14 +287,14 @@ export const WorkspaceLayout: React.FC = () => {
                   <Link
                     to="/"
                     onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
                   >
                     <Home className="h-3.5 w-3.5" />
                     Public Home
                   </Link>
                 </div>
 
-                <div className="border-t border-[var(--border-subtle)] pt-1.5 flex items-center justify-between px-3 py-1.5 sm:hidden">
+                <div className="border-t border-[var(--border-subtle)] pt-1.5 flex items-center justify-between px-3 py-1.5 md:hidden">
                   <span className="text-xs text-[var(--text-secondary)]">Theme</span>
                   <ThemeToggle />
                 </div>
@@ -292,7 +326,7 @@ export const WorkspaceLayout: React.FC = () => {
       {/* Main Workspace Frame */}
       <div className="flex flex-1">
         {/* Desktop Sidebar (toggleable) */}
-        {!sidebarCollapsed && (
+        {!isMobileViewport && !sidebarCollapsed && (
           <aside className="relative z-20 hidden lg:flex w-[228px] shrink-0 flex-col justify-between border-r border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-6">
             {renderNavLinks()}
             <div className="px-3 pt-6 border-t border-[var(--border-subtle)]">
@@ -304,31 +338,43 @@ export const WorkspaceLayout: React.FC = () => {
         )}
 
         {/* Mobile Drawer */}
-        {sidebarOpen && (
+        {isMobileViewport && sidebarOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
             <div
-              className="fixed inset-0 bg-black/40"
+              className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
               onClick={() => setSidebarOpen(false)}
               aria-hidden="true"
             />
-            <aside className="relative z-10 flex w-64 flex-col justify-between bg-[var(--bg-main)] p-5 shadow-xl border-r border-[var(--border-subtle)]">
-              <div>
-                <div className="mb-6 flex items-center justify-between">
+            <aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Workspace menu"
+              className="f360-drawer-reveal relative z-10 flex h-dvh w-[min(86vw,300px)] flex-col justify-between border-r border-[var(--border-subtle)] bg-[var(--bg-main)] p-4 shadow-2xl"
+            >
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="mb-4 flex items-center justify-between border-b border-[var(--border-subtle)] pb-3.5">
                   <FolioLogo to="/workspace" size="sm" />
                   <button
                     type="button"
                     onClick={() => setSidebarOpen(false)}
                     aria-label="Close navigation"
-                    className="rounded-full p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                {renderNavLinks(() => setSidebarOpen(false))}
+                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                  {renderNavLinks(() => setSidebarOpen(false), true)}
+                </div>
               </div>
-              <div className="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between">
-                <span className="text-xs text-[var(--text-secondary)]">Theme</span>
-                <ThemeToggle />
+              <div className="mt-3 border-t border-[var(--border-subtle)] pt-3 f360-safe-bottom space-y-2.5">
+                <p className="truncate font-mono text-[10px] tracking-wider text-[var(--text-secondary)]">
+                  folio360.in/@{profileSlug || 'username'}
+                </p>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[var(--text-secondary)]">Appearance</span>
+                  <ThemeToggle />
+                </div>
               </div>
             </aside>
           </div>
@@ -348,11 +394,71 @@ export const WorkspaceLayout: React.FC = () => {
               className="h-full w-full"
             />
           </div>
-          <div className="relative">
+          <div className={`relative ${isMobileViewport ? 'pb-24' : ''}`}>
             <Outlet context={outletContext} />
           </div>
         </main>
       </div>
+
+      {/* Mobile Bottom Quick Navigation Bar */}
+      {isMobileViewport && (
+        <nav
+          aria-label="Mobile quick navigation"
+          data-testid="mobile-bottom-nav"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-main)]/95 backdrop-blur-md f360-safe-bottom lg:hidden"
+        >
+          <div className="grid h-[58px] grid-cols-5">
+            {[
+              { label: 'Overview', to: '/workspace', end: true, icon: Home },
+              { label: 'Docs', to: '/workspace/documents', end: true, icon: FolderOpen },
+              { label: 'AI Sort', to: '/workspace/documents/ai-sort', end: false, icon: Sparkles },
+              { label: 'Share', to: '/workspace/sharing', end: false, icon: Share2 },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                      isActive
+                        ? 'text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] active:bg-[var(--bg-secondary)]/60'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-0 h-[2px] w-6 rounded-full bg-[var(--accent)]"
+                        />
+                      )}
+                      <Icon className="h-[18px] w-[18px]" strokeWidth={isActive ? 2 : 1.65} />
+                      <span className="leading-tight">{item.label}</span>
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open all sections"
+              className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                sidebarOpen
+                  ? 'text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] active:bg-[var(--bg-secondary)]/60'
+              }`}
+            >
+              <Menu className="h-[18px] w-[18px]" strokeWidth={1.75} />
+              <span className="leading-tight">More</span>
+            </button>
+          </div>
+        </nav>
+      )}
       </div>
       </AiSortNotificationProvider>
     </NotificationProvider>

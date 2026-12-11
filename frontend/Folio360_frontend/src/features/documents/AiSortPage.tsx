@@ -1156,7 +1156,7 @@ export const AiSortPage: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-        <div className="lg:col-span-7">
+        <div className="order-2 lg:order-1 lg:col-span-7">
           <AiSortDocumentSelector
             documents={documents}
             totalDocuments={totalDocuments}
@@ -1183,7 +1183,7 @@ export const AiSortPage: React.FC = () => {
           />
         </div>
 
-        <div className="space-y-5 lg:col-span-5 lg:sticky lg:top-20">
+        <div className="order-1 space-y-5 lg:order-2 lg:col-span-5 lg:sticky lg:top-20">
           <AiSortMassUploadPanel
             busy={Boolean(aiSortNotification?.isBatchBusy) || submittingJob}
             cancelling={Boolean(aiSortNotification?.cancelling)}

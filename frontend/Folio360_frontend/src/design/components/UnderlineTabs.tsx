@@ -19,7 +19,7 @@ export function UnderlineTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`flex items-center gap-7 border-b border-[var(--border-subtle)] overflow-x-auto overflow-y-hidden ${className}`}
+      className={`f360-scroll-x flex items-center gap-5 sm:gap-7 border-b border-[var(--border-subtle)] overflow-x-auto overflow-y-hidden ${className}`}
     >
       {items.map((item) => {
         const isActive = item.key === activeKey;
@@ -30,7 +30,7 @@ export function UnderlineTabs<T extends string>({
             type="button"
             aria-selected={isActive}
             onClick={() => onChange(item.key)}
-            className={`relative pb-3 text-sm transition-colors whitespace-nowrap cursor-pointer ${
+            className={`relative min-h-[42px] pb-3 pt-1 text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isActive
                 ? 'font-medium text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

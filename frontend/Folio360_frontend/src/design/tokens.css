@@ -104,9 +104,35 @@
   body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100dvh;
     background-color: var(--bg-main);
     color: var(--text-primary);
     font-weight: 500;
+    overscroll-behavior-y: none;
+  }
+
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari zoom on input/select focus for touch devices */
+  @media (hover: none) and (pointer: coarse) {
+    input[type="text"],
+    input[type="email"],
+    input[type="password"],
+    input[type="search"],
+    input[type="url"],
+    input[type="number"],
+    textarea,
+    select {
+      font-size: 16px;
+    }
   }
 
   html.f360-theme-switching *,
@@ -265,6 +291,50 @@
   animation: f360-popdown 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Mobile ergonomics & safe-area utilities */
+.f360-scroll-x {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.f360-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+.f360-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@keyframes f360-mobile-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.f360-mobile-sheet-reveal {
+  animation: f360-mobile-sheet 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes f360-drawer-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.f360-drawer-reveal {
+  animation: f360-drawer-slide 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -272,7 +342,9 @@
   .f360-strand-reveal,
   .f360-hero-reveal,
   .f360-auth-reveal,
-  .f360-popdown-reveal {
+  .f360-popdown-reveal,
+  .f360-mobile-sheet-reveal,
+  .f360-drawer-reveal {
     animation: none;
     opacity: 1;
     transform: none;
