@@ -50,13 +50,14 @@ interface AiSortNotificationContextValue {
   startMassUploadAndSort: (files: File[]) => Promise<MassUploadBatchResult>;
   cancelBatch: (explicitJobId?: UUID | null) => Promise<AiSortJobResponse | null>;
   trackJob: (job: AiSortJobResponse) => void;
+  notifyDocumentsUpdated: () => void;
 }
 
 const AiSortNotificationContext = createContext<AiSortNotificationContextValue | null>(null);
 
-const SCAN_POLL_INTERVAL_MS = 1500;
-const MAX_SCAN_WAIT_ATTEMPTS = 12;
-const JOB_POLL_INTERVAL_MS = 2500;
+const SCAN_POLL_INTERVAL_MS = 600;
+const MAX_SCAN_WAIT_ATTEMPTS = 25;
+const JOB_POLL_INTERVAL_MS = 1000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -477,6 +478,7 @@ export const AiSortNotificationProvider: React.FC<AiSortNotificationProviderProp
       startMassUploadAndSort,
       cancelBatch,
       trackJob,
+      notifyDocumentsUpdated: bumpVersion,
     }),
     [
       notification,
@@ -487,6 +489,7 @@ export const AiSortNotificationProvider: React.FC<AiSortNotificationProviderProp
       startMassUploadAndSort,
       cancelBatch,
       trackJob,
+      bumpVersion,
     ],
   );
 

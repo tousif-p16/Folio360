@@ -14,9 +14,19 @@ import { ThemeProvider } from '@/design/theme';
 import { AiSortPage } from '@/features/documents/AiSortPage';
 import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
 import { DocumentVaultPage } from '@/features/documents/DocumentVaultPage';
+import { CertificatesPage } from '@/features/certificates/CertificatesPage';
+import { EducationPage } from '@/features/education/EducationPage';
+import { ExperiencePage } from '@/features/experience/ExperiencePage';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 import { WorkspaceLayout } from '@/layouts/WorkspaceLayout';
-import { aiSortService, documentsService } from '@/services/api';
+import {
+  achievementsService,
+  aiSortService,
+  certificatesService,
+  documentsService,
+  educationService,
+  experienceService,
+} from '@/services/api';
 import { ApiClientError, tokenStore } from '@/services/http';
 import type {
   AiSortJobItemResponse,
@@ -397,7 +407,12 @@ describe('Phase 6 AI Sort End-to-End Frontend Flows', () => {
         }),
     );
     const confirmSpy = vi.spyOn(aiSortService, 'confirm').mockResolvedValue([
-      { ...res1, confirmed_category: 'project_report', confirmed_at: '2026-12-07T10:05:00Z' },
+      {
+        ...res1,
+        confirmed_category: 'project_report',
+        confirmed_destination: 'education',
+        confirmed_at: '2026-12-07T10:05:00Z',
+      },
     ]);
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -468,7 +483,13 @@ describe('Phase 6 AI Sort End-to-End Frontend Flows', () => {
 
     await waitFor(() => {
       expect(confirmSpy).toHaveBeenCalledWith({
-        confirmations: [{ document_id: 'doc-1', category: 'project_report' }],
+        confirmations: [
+          {
+            document_id: 'doc-1',
+            category: 'project_report',
+            upload_destination: 'education',
+          },
+        ],
         allow_recategorize: false,
       });
     });
@@ -662,6 +683,7 @@ describe('Phase 6 AI Sort End-to-End Frontend Flows', () => {
         {
           ...okResult,
           confirmed_category: 'project_report',
+          confirmed_destination: 'education',
           confirmed_at: '2026-12-07T10:10:00Z',
         },
       ]);
@@ -732,7 +754,13 @@ describe('Phase 6 AI Sort End-to-End Frontend Flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm category' }));
     await waitFor(() => {
       expect(confirmSpy).toHaveBeenLastCalledWith({
-        confirmations: [{ document_id: 'doc-ok', category: 'project_report' }],
+        confirmations: [
+          {
+            document_id: 'doc-ok',
+            category: 'project_report',
+            upload_destination: 'education',
+          },
+        ],
         allow_recategorize: true,
       });
     });
@@ -1699,6 +1727,557 @@ describe('Phase 6 AI Sort End-to-End Frontend Flows', () => {
     await waitFor(() => {
       expect(cancelSpy).toHaveBeenCalledWith('job-cancel-99');
       expect(screen.getByTestId('ai-sort-popdown-notification')).toHaveTextContent(/AI Sort stopped/i);
+    });
+  });
+
+  it('displays and edits both category and upload destination, handles legacy results, and handles confirmation errors cleanly', async () => {
+    const expDoc = makeDoc({
+      id: 'doc-exp',
+      title: 'Summer Internship Completion',
+      original_filename: 'intern.pdf',
+      category: 'other',
+      upload_destination: 'document_vault',
+    });
+    const legacyDoc = makeDoc({
+      id: 'doc-legacy',
+      title: 'Old Semester Marksheet',
+      original_filename: 'old_sem.pdf',
+      category: 'other',
+    });
+
+    const job: AiSortJobResponse = {
+      id: 'job-dest-1',
+      user_id: 'user-1',
+      status: 'completed',
+      total_documents: 2,
+      completed_documents: 2,
+      failed_documents: 0,
+      allow_reclassify: false,
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      error_message: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      items: [
+        makeJobItem({
+          id: 'ji-exp',
+          job_id: 'job-dest-1',
+          document_id: 'doc-exp',
+          status: 'completed',
+          attempt_count: 1,
+        }),
+        makeJobItem({
+          id: 'ji-leg',
+          job_id: 'job-dest-1',
+          document_id: 'doc-legacy',
+          status: 'completed',
+          attempt_count: 1,
+        }),
+      ],
+    };
+
+    const expRes = makeResult({
+      document_id: 'doc-exp',
+      document_type: 'internship_completion_letter',
+      subcategory: 'internship_letter',
+      suggested_category: 'other',
+      suggested_destination: 'experience',
+      confidence: 0.94,
+    });
+    const legacyRes = makeResult({
+      document_id: 'doc-legacy',
+      document_type: 'academic',
+      subcategory: 'marksheet',
+      suggested_category: 'marksheet',
+      suggested_destination: null,
+      confirmed_destination: null,
+      confidence: 0.91,
+    });
+
+    const listDocsSpy = vi.spyOn(documentsService, 'list').mockResolvedValue({
+      items: [expDoc, legacyDoc],
+      total: 2,
+      page: 1,
+      page_size: 100,
+      total_pages: 1,
+    });
+    vi.spyOn(documentsService, 'listCategories').mockResolvedValue(CATEGORIES);
+    vi.spyOn(aiSortService, 'listJobs').mockResolvedValue([job]);
+    vi.spyOn(aiSortService, 'getResult').mockImplementation(async (docId) =>
+      docId === 'doc-exp' ? expRes : legacyRes,
+    );
+
+    const confirmSpy = vi
+      .spyOn(aiSortService, 'confirm')
+      .mockRejectedValueOnce(
+        new ApiClientError(422, 'VALIDATION_ERROR', 'Invalid upload destination'),
+      )
+      .mockResolvedValueOnce([
+        {
+          ...expRes,
+          confirmed_category: 'certificate',
+          confirmed_destination: 'certificates',
+          confirmed_at: '2026-12-10T10:00:00Z',
+        },
+      ]);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/auth/refresh')) {
+        return jsonResponse(200, { access_token: 'jwt-active', expires_in: 900 });
+      }
+      if (String(input).endsWith('/auth/me')) {
+        return jsonResponse(200, TEST_USER);
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    });
+
+    const refetchDashboard = vi.fn();
+    renderAiSortWithAuth(['/workspace/documents/ai-sort'], refetchDashboard);
+
+    // Both canonical type & human-readable destination labels render; legacy null destination falls back cleanly to Education
+    expect((await screen.findAllByText(/Internship Completion Letter/i)).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Experience').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Education').length).toBeGreaterThanOrEqual(1);
+
+    // Edit BOTH category and upload destination on expDoc
+    const catSelect = screen.getByLabelText('Vault category for Summer Internship Completion');
+    const destSelect = screen.getByLabelText('Upload destination for Summer Internship Completion');
+    fireEvent.change(catSelect, { target: { value: 'certificate' } });
+    fireEvent.change(destSelect, { target: { value: 'certificates' } });
+
+    const confirmBtns = screen.getAllByRole('button', { name: 'Confirm category' });
+    // First attempt fails -> error shown, NO false success banner
+    fireEvent.click(confirmBtns[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Invalid upload destination');
+    });
+    expect(screen.queryByText(/Confirmed category for/i)).toBeNull();
+
+    // Retry succeeds -> submits BOTH category and upload_destination and refreshes Vault + dashboard
+    fireEvent.click(confirmBtns[0]);
+    await waitFor(() => {
+      expect(confirmSpy).toHaveBeenLastCalledWith({
+        confirmations: [
+          {
+            document_id: 'doc-exp',
+            category: 'certificate',
+            upload_destination: 'certificates',
+          },
+        ],
+        allow_recategorize: false,
+      });
+      expect(screen.getByText(/Confirmed category for 1 document in your Document Vault/i)).toBeInTheDocument();
+      expect(refetchDashboard).toHaveBeenCalled();
+      expect(listDocsSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it('refreshes Education, Certificates, Experience, and Document Vault automatically after confirming destinations', async () => {
+    const store: { current: Document[] } = {
+      current: [
+        makeDoc({ id: 'doc-d1', title: 'Sem 6 Marks Card', category: 'other', upload_destination: 'document_vault' }),
+        makeDoc({ id: 'doc-d2', title: 'Cloud Course Cert', category: 'other', upload_destination: 'document_vault' }),
+        makeDoc({ id: 'doc-d3', title: 'Internship Relief Letter', category: 'other', upload_destination: 'document_vault' }),
+        makeDoc({ id: 'doc-d4', title: 'National ID Card', category: 'other', upload_destination: 'document_vault' }),
+      ],
+    };
+
+    const job: AiSortJobResponse = {
+      id: 'job-refresh-4',
+      user_id: 'user-1',
+      status: 'completed',
+      total_documents: 4,
+      completed_documents: 4,
+      failed_documents: 0,
+      allow_reclassify: false,
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      error_message: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      items: ['doc-d1', 'doc-d2', 'doc-d3', 'doc-d4'].map((docId, idx) =>
+        makeJobItem({
+          id: `ji-r-${idx}`,
+          job_id: 'job-refresh-4',
+          document_id: docId,
+          status: 'completed',
+          attempt_count: 1,
+        }),
+      ),
+    };
+
+    const resultsByDoc: Record<string, AiSortResultResponse> = {
+      'doc-d1': makeResult({
+        document_id: 'doc-d1',
+        document_type: 'semester_marksheet',
+        suggested_category: 'marksheet',
+        suggested_destination: 'education',
+      }),
+      'doc-d2': makeResult({
+        document_id: 'doc-d2',
+        document_type: 'course_completion_certificate',
+        suggested_category: 'certificate',
+        suggested_destination: 'certificates',
+      }),
+      'doc-d3': makeResult({
+        document_id: 'doc-d3',
+        document_type: 'internship_completion_letter',
+        suggested_category: 'other',
+        suggested_destination: 'experience',
+      }),
+      'doc-d4': makeResult({
+        document_id: 'doc-d4',
+        document_type: 'identity_document',
+        suggested_category: 'identity',
+        suggested_destination: 'document_vault',
+      }),
+    };
+
+    vi.spyOn(documentsService, 'listCategories').mockResolvedValue(CATEGORIES);
+    vi.spyOn(documentsService, 'list').mockImplementation(async (params) => {
+      const items = store.current.filter((d) => {
+        if (params?.upload_destination && (d.upload_destination ?? 'document_vault') !== params.upload_destination) {
+          return false;
+        }
+        return true;
+      });
+      return { items, total: items.length, page: 1, page_size: 100, total_pages: 1 };
+    });
+    vi.spyOn(educationService, 'list').mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100, total_pages: 1 });
+    vi.spyOn(certificatesService, 'list').mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100, total_pages: 1 });
+    vi.spyOn(achievementsService, 'list').mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100, total_pages: 1 });
+    vi.spyOn(experienceService, 'list').mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100, total_pages: 1 });
+    vi.spyOn(aiSortService, 'listJobs').mockResolvedValue([job]);
+    vi.spyOn(aiSortService, 'getResult').mockImplementation(async (id) => resultsByDoc[id]);
+
+    vi.spyOn(aiSortService, 'confirm').mockImplementation(async ({ confirmations }) => {
+      const byId = new Map(confirmations.map((c) => [c.document_id, c]));
+      store.current = store.current.map((d) => {
+        const c = byId.get(d.id);
+        return c ? { ...d, category: c.category, upload_destination: c.upload_destination ?? d.upload_destination } : d;
+      });
+      return confirmations.map((c) => ({
+        ...resultsByDoc[c.document_id],
+        confirmed_category: c.category,
+        confirmed_destination: c.upload_destination ?? resultsByDoc[c.document_id].suggested_destination,
+        confirmed_at: '2026-12-10T10:15:00Z',
+      }));
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh')) return jsonResponse(200, { access_token: 'jwt-active', expires_in: 900 });
+      if (url.endsWith('/auth/me')) return jsonResponse(200, TEST_USER);
+      if (url.includes('/analytics/dashboard')) {
+        return jsonResponse(200, {
+          profile_completeness: 50,
+          counts: { education: 0, skills: 0, projects: 0, certificates: 0, achievements: 0, experience: 0, documents: 4, resumes: 0, active_share_links: 0 },
+          recent_activity: [],
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    render(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={['/workspace/documents/ai-sort']}>
+          <AuthProvider>
+            <Routes>
+              <Route element={<WorkspaceLayout />}>
+                <Route
+                  path="/workspace/documents/ai-sort"
+                  element={
+                    <>
+                      <div data-testid="pane-aisort"><AiSortPage /></div>
+                      <div data-testid="pane-edu"><EducationPage /></div>
+                      <div data-testid="pane-cert"><CertificatesPage /></div>
+                      <div data-testid="pane-exp"><ExperiencePage /></div>
+                      <div data-testid="pane-vault"><DocumentVaultPage /></div>
+                    </>
+                  }
+                />
+              </Route>
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+
+    const eduPane = await screen.findByTestId('pane-edu');
+    const certPane = screen.getByTestId('pane-cert');
+    const expPane = screen.getByTestId('pane-exp');
+    const vaultPane = screen.getByTestId('pane-vault');
+    const aiPane = screen.getByTestId('pane-aisort');
+
+    // Toggle Education documents section open
+    const viewEduDocsBtn = await within(eduPane).findByRole('button', { name: /View Documents/i });
+    fireEvent.click(viewEduDocsBtn);
+
+    // Before confirmation: destination sections do NOT yet contain their routed docs
+    expect(within(eduPane).queryByText('Sem 6 Marks Card')).toBeNull();
+    expect(within(certPane).queryByText('Cloud Course Cert')).toBeNull();
+    expect(within(expPane).queryByText('Internship Relief Letter')).toBeNull();
+
+    // Confirm selected items -> triggers notifyDocumentsUpdated() -> all 4 views refresh
+    const confirmAllBtn = await within(aiPane).findByRole('button', { name: /Confirm selected \(4\)/i });
+    fireEvent.click(confirmAllBtn);
+
+    await waitFor(() => {
+      expect(within(eduPane).getByText('Sem 6 Marks Card')).toBeInTheDocument();
+      expect(within(certPane).getByText('Cloud Course Cert')).toBeInTheDocument();
+      expect(within(expPane).getByText('Internship Relief Letter')).toBeInTheDocument();
+      expect(within(vaultPane).getByText('National ID Card')).toBeInTheDocument();
+      expect(within(vaultPane).getByText('Sem 6 Marks Card')).toBeInTheDocument();
+    });
+  });
+
+  it('allows correcting document_type, category, and upload_destination together and confirms across views', async () => {
+    const doc1 = makeDoc({
+      id: 'doc-3f-1',
+      title: 'University Degree Scroll',
+      original_filename: 'degree.pdf',
+      category: 'other',
+      upload_destination: 'document_vault',
+    });
+
+    const job: AiSortJobResponse = {
+      id: 'job-3f-1',
+      user_id: 'user-1',
+      status: 'completed',
+      total_documents: 1,
+      completed_documents: 1,
+      failed_documents: 0,
+      allow_reclassify: false,
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      error_message: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      items: [
+        makeJobItem({
+          id: 'ji-3f-1',
+          job_id: 'job-3f-1',
+          document_id: 'doc-3f-1',
+          status: 'completed',
+          attempt_count: 1,
+        }),
+      ],
+    };
+
+    const res1 = makeResult({
+      document_id: 'doc-3f-1',
+      document_type: 'course_completion_certificate',
+      subcategory: 'course_completion',
+      suggested_category: 'certificate',
+      suggested_destination: 'certificates',
+      confidence: 0.76,
+    });
+
+    vi.spyOn(documentsService, 'list').mockResolvedValue({
+      items: [doc1],
+      total: 1,
+      page: 1,
+      page_size: 100,
+      total_pages: 1,
+    });
+    vi.spyOn(documentsService, 'listCategories').mockResolvedValue(CATEGORIES);
+    vi.spyOn(aiSortService, 'listJobs').mockResolvedValue([job]);
+    vi.spyOn(aiSortService, 'getResult').mockResolvedValue(res1);
+    const confirmSpy = vi.spyOn(aiSortService, 'confirm').mockResolvedValue([
+      {
+        ...res1,
+        confirmed_document_type: 'degree_certificate',
+        confirmed_category: 'marksheet',
+        confirmed_destination: 'education',
+        confirmed_at: '2026-12-10T11:00:00Z',
+      },
+    ]);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/auth/refresh')) {
+        return jsonResponse(200, { access_token: 'jwt-active', expires_in: 900 });
+      }
+      if (String(input).endsWith('/auth/me')) {
+        return jsonResponse(200, TEST_USER);
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    });
+
+    renderAiSortWithAuth(['/workspace/documents/ai-sort']);
+
+    const typeSelect = (await screen.findByLabelText(
+      'Document type for University Degree Scroll',
+    )) as HTMLSelectElement;
+    const catSelect = screen.getByLabelText(
+      'Vault category for University Degree Scroll',
+    ) as HTMLSelectElement;
+    const destSelect = screen.getByLabelText(
+      'Upload destination for University Degree Scroll',
+    ) as HTMLSelectElement;
+
+    // 1. Change Document Type -> auto-updates category & destination defaults
+    fireEvent.change(typeSelect, { target: { value: 'degree_certificate' } });
+    expect(typeSelect.value).toBe('degree_certificate');
+    expect(catSelect.value).toBe('certificate');
+    expect(destSelect.value).toBe('education');
+
+    // 2. Independently fine-tune category as well
+    fireEvent.change(catSelect, { target: { value: 'marksheet' } });
+    expect(catSelect.value).toBe('marksheet');
+
+    // 3. Confirm -> submits all three fields cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm category' }));
+    await waitFor(() => {
+      expect(confirmSpy).toHaveBeenCalledWith({
+        confirmations: [
+          {
+            document_id: 'doc-3f-1',
+            document_type: 'degree_certificate',
+            category: 'marksheet',
+            upload_destination: 'education',
+          },
+        ],
+        allow_recategorize: false,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Confirmed: Degree Certificate/i)).toBeInTheDocument();
+    });
+  });
+
+  it('shows clear quota-unavailable manual review fallback with preserved extracted text and allows full manual classification without claiming AI classified it', async () => {
+    const manualDoc = makeDoc({
+      id: 'doc-manual-1',
+      title: 'Maya Resume Upload',
+      original_filename: 'maya_cv.pdf',
+      category: 'other',
+      upload_destination: 'document_vault',
+    });
+
+    const job: AiSortJobResponse = {
+      id: 'job-manual-1',
+      user_id: 'user-1',
+      status: 'completed',
+      total_documents: 1,
+      completed_documents: 1,
+      failed_documents: 0,
+      allow_reclassify: false,
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      error_message: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      items: [
+        makeJobItem({
+          id: 'ji-manual-1',
+          job_id: 'job-manual-1',
+          document_id: 'doc-manual-1',
+          status: 'completed',
+          attempt_count: 1,
+        }),
+      ],
+    };
+
+    const manualResult = makeResult({
+      document_id: 'doc-manual-1',
+      document_type: 'other_document',
+      subcategory: null,
+      suggested_category: 'other',
+      suggested_destination: 'document_vault',
+      confidence: null,
+      needs_review: true,
+      provider_name: 'manual_review',
+      model_name: 'hybrid-manual-review-v1',
+      summary:
+        'AI processing is temporarily unavailable. You can still review and classify this document manually.',
+      extracted_data: {
+        extracted_metadata: {
+          classification_source: 'manual_review',
+          fallback_reason: 'gemini_quota_exhausted',
+          document_title: 'Maya Resume Upload',
+          extracted_text_preview: 'Maya Student — Full Stack Developer Python TypeScript FastAPI',
+          extraction_method: 'embedded_text',
+        },
+        page_evidence: [{ page_number: 1, source: 'embedded_text', fields: ['extracted_text'] }],
+      },
+      uncertain_fields: ['document_type', 'subcategory'],
+    });
+
+    vi.spyOn(documentsService, 'list').mockResolvedValue({
+      items: [manualDoc],
+      total: 1,
+      page: 1,
+      page_size: 100,
+      total_pages: 1,
+    });
+    vi.spyOn(documentsService, 'listCategories').mockResolvedValue(CATEGORIES);
+    vi.spyOn(aiSortService, 'listJobs').mockResolvedValue([job]);
+    vi.spyOn(aiSortService, 'getResult').mockResolvedValue(manualResult);
+    const confirmSpy = vi.spyOn(aiSortService, 'confirm').mockResolvedValue([
+      {
+        ...manualResult,
+        confirmed_document_type: 'resume',
+        confirmed_category: 'resume',
+        confirmed_destination: 'document_vault',
+        confirmed_at: '2026-12-11T03:10:00Z',
+        needs_review: false,
+      },
+    ]);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/auth/refresh')) {
+        return jsonResponse(200, { access_token: 'jwt-active', expires_in: 900 });
+      }
+      if (String(input).endsWith('/auth/me')) {
+        return jsonResponse(200, TEST_USER);
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    });
+
+    renderAiSortWithAuth(['/workspace/documents/ai-sort']);
+
+    // Clear unavailable banner & honest manual status (never claims AI-Suggested or 0% AI estimate, never leaks internal fallback_reason)
+    expect(await screen.findByTestId('ai-sort-manual-fallback-banner')).toHaveTextContent(
+      'AI processing is temporarily unavailable. You can still review and classify this document manually.',
+    );
+    expect(screen.getByText('Manual review needed')).toBeInTheDocument();
+    expect(screen.getByText('Manual Review Required · Unverified')).toBeInTheDocument();
+    expect(screen.getByText('Pending manual selection')).toBeInTheDocument();
+    expect(screen.getByText('Unavailable (manual review)')).toBeInTheDocument();
+    expect(screen.queryByText('AI-Suggested · Unverified')).toBeNull();
+    expect(screen.queryByText(/gemini_quota_exhausted/i)).toBeNull();
+
+    // Preserved extracted text preview is visible immediately for manual review
+    expect(
+      screen.getByText(/Maya Student — Full Stack Developer Python TypeScript FastAPI/i),
+    ).toBeInTheDocument();
+
+    // User manually chooses Document Type -> Category + Destination update & confirm works cleanly
+    const typeSelect = screen.getByLabelText(
+      'Document type for Maya Resume Upload',
+    ) as HTMLSelectElement;
+    fireEvent.change(typeSelect, { target: { value: 'resume' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm category' }));
+
+    await waitFor(() => {
+      expect(confirmSpy).toHaveBeenCalledWith({
+        confirmations: [
+          {
+            document_id: 'doc-manual-1',
+            document_type: 'resume',
+            category: 'resume',
+            upload_destination: 'document_vault',
+          },
+        ],
+        allow_recategorize: false,
+      });
+    });
+
+    // After manual confirmation: badge says Classified Manually · Unverified (never claims AI classified it!)
+    await waitFor(() => {
+      expect(screen.getByText('Classified Manually · Unverified')).toBeInTheDocument();
+      expect(screen.getByText(/Confirmed: Resume · Resume/i)).toBeInTheDocument();
     });
   });
 });

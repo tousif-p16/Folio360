@@ -12,13 +12,21 @@ import { PillButton } from '@/design/components/PillButton';
 import {
   formatAiSortItemError,
   getAiSortJobStatusMeta,
+  isManualReviewFallback,
 } from '@/features/documents/aiSortHelpers';
-import type { AiSortItemStatus, AiSortJobResponse, Document, UUID } from '@/types/api';
+import type {
+  AiSortItemStatus,
+  AiSortJobResponse,
+  AiSortResultResponse,
+  Document,
+  UUID,
+} from '@/types/api';
 
 interface AiSortJobProgressPanelProps {
   jobs: AiSortJobResponse[];
   activeJob: AiSortJobResponse | null;
   documentsById: Record<UUID, Document | undefined>;
+  resultsByDocId?: Record<UUID, AiSortResultResponse | undefined>;
   pollingPaused: boolean;
   queuedOverThreshold: boolean;
   refreshing: boolean;
@@ -65,6 +73,7 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
   jobs,
   activeJob,
   documentsById,
+  resultsByDocId = {},
   pollingPaused,
   queuedOverThreshold,
   refreshing,
@@ -87,6 +96,18 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
       ? Math.round((settledCount / job.total_documents) * 100)
       : 0;
   const failedItems = job.items.filter((item) => item.status === 'failed');
+  const manualFallbackCount = job.items.filter(
+    (item) =>
+      item.status === 'completed' && isManualReviewFallback(resultsByDocId[item.document_id]),
+  ).length;
+  const headerBadgeClass =
+    !jobMeta.isActive && job.status === 'completed' && manualFallbackCount > 0
+      ? 'border-amber-500/45 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+      : jobMeta.badgeClass;
+  const headerBadgeLabel =
+    !jobMeta.isActive && job.status === 'completed' && manualFallbackCount > 0
+      ? 'Manual review needed'
+      : jobMeta.label;
 
   return (
     <section
@@ -97,10 +118,10 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] ${jobMeta.badgeClass}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] ${headerBadgeClass}`}
             >
               {jobMeta.isActive && <Loader2 className="h-3 w-3 animate-spin" />}
-              {jobMeta.label}
+              {headerBadgeLabel}
             </span>
           </div>
           <h2
@@ -173,11 +194,15 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
         <p className="text-xs text-[var(--text-secondary)]" role="status" aria-live="polite">
           {jobMeta.isActive
             ? 'Sorting in the background — you can stay here or continue working elsewhere.'
-            : job.status === 'completed'
-              ? 'Classification finished. Review and confirm categories below.'
-              : job.status === 'partial_failure'
-                ? `${job.completed_documents} succeeded and can be reviewed below; ${job.failed_documents} failed.`
-                : 'No documents in this batch could be classified.'}
+            : job.status === 'completed' && manualFallbackCount > 0
+              ? `AI processing is temporarily unavailable for ${manualFallbackCount} document${
+                  manualFallbackCount === 1 ? '' : 's'
+                }. Review and classify manually below.`
+              : job.status === 'completed'
+                ? 'Classification finished. Review and confirm categories below.'
+                : job.status === 'partial_failure'
+                  ? `${job.completed_documents} succeeded and can be reviewed below; ${job.failed_documents} failed.`
+                  : 'No documents in this batch could be classified.'}
         </p>
       </div>
 
@@ -215,7 +240,16 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
       <div className="max-h-[240px] space-y-2 overflow-y-auto pr-1">
         {job.items.map((item) => {
           const doc = documentsById[item.document_id];
-          const itemMeta = getItemBadgeMeta(item.status);
+          const itemManualFallback =
+            item.status === 'completed' &&
+            isManualReviewFallback(resultsByDocId[item.document_id]);
+          const itemMeta = itemManualFallback
+            ? {
+                label: 'Manual review',
+                className:
+                  'border-amber-500/45 bg-amber-500/15 text-amber-800 dark:text-amber-200',
+              }
+            : getItemBadgeMeta(item.status);
           const errorSummary = formatAiSortItemError(item.last_error);
 
           return (
@@ -244,8 +278,12 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
                   {(item.status === 'processing' || item.status === 'retrying') && (
                     <Loader2 className="h-2.5 w-2.5 animate-spin" />
                   )}
-                  {item.status === 'completed' && <CheckCircle2 className="h-2.5 w-2.5" />}
-                  {item.status === 'failed' && <AlertTriangle className="h-2.5 w-2.5" />}
+                  {item.status === 'completed' && !itemManualFallback && (
+                    <CheckCircle2 className="h-2.5 w-2.5" />
+                  )}
+                  {(item.status === 'failed' || itemManualFallback) && (
+                    <AlertTriangle className="h-2.5 w-2.5" />
+                  )}
                   {itemMeta.label}
                 </span>
               </div>

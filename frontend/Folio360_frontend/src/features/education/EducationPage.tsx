@@ -26,6 +26,7 @@ import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '@/design/components/EditorialStates';
 import { PillButton } from '@/design/components/PillButton';
 import { DocumentThumbnail } from '@/features/certificates/DocumentThumbnail';
+import { useAiSortNotification } from '@/features/documents/AiSortNotificationContext';
 import { DocumentDetailsModal } from '@/features/documents/DocumentDetailsModal';
 import { useNotifications } from '@/features/notifications/NotificationContext';
 import {
@@ -181,9 +182,18 @@ export const EducationPage: React.FC = () => {
     }
   }, []);
 
+  const aiSortNotification = useAiSortNotification();
+  const notifBatchVersion = aiSortNotification?.batchVersion ?? 0;
+
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (notifBatchVersion > 0) {
+      void loadDocumentsOnly();
+    }
+  }, [notifBatchVersion, loadDocumentsOnly]);
 
   const sortedRecords = useMemo(
     () =>

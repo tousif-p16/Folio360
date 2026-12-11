@@ -1003,6 +1003,8 @@ export interface AiSortBatchCreateRequest {
 export interface AiSortConfirmItemRequest {
   document_id: UUID;
   category: DocumentCategory;
+  upload_destination?: DocumentUploadDestination;
+  document_type?: string;
 }
 
 export interface AiSortConfirmBatchRequest {
@@ -1044,7 +1046,10 @@ export interface AiSortResultResponse {
   document_type: AiSortBroadType | string | null;
   subcategory: string | null;
   suggested_category: DocumentCategory | null;
+  suggested_destination?: DocumentUploadDestination | null;
+  confirmed_document_type?: string | null;
   confirmed_category: DocumentCategory | null;
+  confirmed_destination?: DocumentUploadDestination | null;
   confirmed_at: Timestamp | null;
   pages_inspected: number | null;
   needs_review: boolean;

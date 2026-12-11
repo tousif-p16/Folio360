@@ -14,6 +14,8 @@ import {
   AI_SORT_DEFAULT_BATCH_LIMIT,
   formatAiSortApiError,
   getAiSortEligibility,
+  getCanonicalDocumentTypeOption,
+  resolveAiSortDestination,
 } from '@/features/documents/aiSortHelpers';
 import type { WorkspaceOutletContext } from '@/layouts/WorkspaceLayout';
 import { aiSortService, documentsService } from '@/services/api';
@@ -25,11 +27,12 @@ import type {
   Document,
   DocumentCategory,
   DocumentCategoryInfo,
+  DocumentUploadDestination,
   UUID,
 } from '@/types/api';
 
-const POLL_FAST_MS = 2500;
-const POLL_BACKOFF_MS = 5000;
+const POLL_FAST_MS = 1000;
+const POLL_BACKOFF_MS = 4000;
 const POLL_BACKOFF_AFTER_MS = 30_000;
 const QUEUE_WARNING_AFTER_MS = 30_000;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -69,7 +72,11 @@ export const AiSortPage: React.FC = () => {
   const [resultsByDocId, setResultsByDocId] = useState<
     Record<UUID, AiSortResultResponse | undefined>
   >({});
+  const [documentTypeDrafts, setDocumentTypeDrafts] = useState<Record<UUID, string>>({});
   const [categoryDrafts, setCategoryDrafts] = useState<Record<UUID, DocumentCategory>>({});
+  const [destinationDrafts, setDestinationDrafts] = useState<
+    Record<UUID, DocumentUploadDestination>
+  >({});
   const [selectedConfirmIds, setSelectedConfirmIds] = useState<Set<UUID>>(new Set());
   const [allowRecategorize, setAllowRecategorize] = useState(false);
   const [recategorizePrompted, setRecategorizePrompted] = useState(false);
@@ -224,7 +231,29 @@ export const AiSortPage: React.FC = () => {
         if (Object.keys(nextResults).length > 0) {
           setResultsByDocId((prev) => ({ ...prev, ...nextResults }));
           if (options?.clearDrafts && replacedIds.length > 0) {
+            setDocumentTypeDrafts((prev) => {
+              let changed = false;
+              const next = { ...prev };
+              for (const id of replacedIds) {
+                if (id in next) {
+                  delete next[id];
+                  changed = true;
+                }
+              }
+              return changed ? next : prev;
+            });
             setCategoryDrafts((prev) => {
+              let changed = false;
+              const next = { ...prev };
+              for (const id of replacedIds) {
+                if (id in next) {
+                  delete next[id];
+                  changed = true;
+                }
+              }
+              return changed ? next : prev;
+            });
+            setDestinationDrafts((prev) => {
               let changed = false;
               const next = { ...prev };
               for (const id of replacedIds) {
@@ -725,7 +754,29 @@ export const AiSortPage: React.FC = () => {
         }
         return changed ? next : prev;
       });
+      setDocumentTypeDrafts((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const docId of jobDocIds) {
+          if (docId in next) {
+            delete next[docId];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
       setCategoryDrafts((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const docId of jobDocIds) {
+          if (docId in next) {
+            delete next[docId];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      setDestinationDrafts((prev) => {
         let changed = false;
         const next = { ...prev };
         for (const docId of jobDocIds) {
@@ -829,16 +880,24 @@ export const AiSortPage: React.FC = () => {
       setDocuments((prev) =>
         prev.map((doc) => {
           const res = updatedByDoc[doc.id];
-          if (!res?.confirmed_category) return doc;
-          return { ...doc, category: res.confirmed_category };
+          if (!res) return doc;
+          return {
+            ...doc,
+            category: res.confirmed_category ?? doc.category,
+            upload_destination: res.confirmed_destination ?? doc.upload_destination,
+          };
         }),
       );
       setKnownDocsById((prev) => {
         const next = { ...prev };
         for (const res of updatedResults) {
           const existing = next[res.document_id];
-          if (existing && res.confirmed_category) {
-            next[res.document_id] = { ...existing, category: res.confirmed_category };
+          if (existing) {
+            next[res.document_id] = {
+              ...existing,
+              category: res.confirmed_category ?? existing.category,
+              upload_destination: res.confirmed_destination ?? existing.upload_destination,
+            };
           }
         }
         return next;
@@ -849,6 +908,7 @@ export const AiSortPage: React.FC = () => {
         } in your Document Vault.`,
       );
       setRecategorizePrompted(false);
+      aiSortNotification?.notifyDocumentsUpdated();
 
       // Re-sync loaded Vault document pages without dropping page 2+ items, plus dashboard metrics
       const loadedPageCount = Math.max(1, currentDocPage);
@@ -913,6 +973,15 @@ export const AiSortPage: React.FC = () => {
       .filter((r): r is AiSortResultResponse => Boolean(r));
   }, [activeJob, queryDocId, resultsByDocId]);
 
+  const handleChangeDocumentTypeDraft = (docId: UUID, newDocumentType: string) => {
+    setDocumentTypeDrafts((prev) => ({ ...prev, [docId]: newDocumentType }));
+    const canonicalOpt = getCanonicalDocumentTypeOption(newDocumentType);
+    if (canonicalOpt) {
+      setCategoryDrafts((prev) => ({ ...prev, [docId]: canonicalOpt.defaultCategory }));
+      setDestinationDrafts((prev) => ({ ...prev, [docId]: canonicalOpt.defaultDestination }));
+    }
+  };
+
   const handleConfirmSelected = () => {
     const confirmations: AiSortConfirmItemRequest[] = [];
     for (const res of reviewResults) {
@@ -924,7 +993,20 @@ export const AiSortPage: React.FC = () => {
         res.confirmed_category ??
         doc?.category ??
         'other';
-      confirmations.push({ document_id: res.document_id, category });
+      const upload_destination =
+        destinationDrafts[res.document_id] ??
+        res.suggested_destination ??
+        res.confirmed_destination ??
+        resolveAiSortDestination(res, doc?.upload_destination);
+      const item: AiSortConfirmItemRequest = {
+        document_id: res.document_id,
+        category,
+        upload_destination,
+      };
+      if (documentTypeDrafts[res.document_id]) {
+        item.document_type = documentTypeDrafts[res.document_id];
+      }
+      confirmations.push(item);
     }
     void runConfirmations(confirmations);
   };
@@ -939,7 +1021,20 @@ export const AiSortPage: React.FC = () => {
       res.confirmed_category ??
       doc?.category ??
       'other';
-    void runConfirmations([{ document_id: docId, category }]);
+    const upload_destination =
+      destinationDrafts[docId] ??
+      res.suggested_destination ??
+      res.confirmed_destination ??
+      resolveAiSortDestination(res, doc?.upload_destination);
+    const item: AiSortConfirmItemRequest = {
+      document_id: docId,
+      category,
+      upload_destination,
+    };
+    if (documentTypeDrafts[docId]) {
+      item.document_type = documentTypeDrafts[docId];
+    }
+    void runConfirmations([item]);
   };
 
   if (loadingInitial && documents.length === 0) {
@@ -1106,6 +1201,7 @@ export const AiSortPage: React.FC = () => {
             jobs={jobs}
             activeJob={activeJob}
             documentsById={documentsById}
+            resultsByDocId={resultsByDocId}
             pollingPaused={pollingPaused}
             queuedOverThreshold={queuedOverThreshold}
             refreshing={refreshingJob}
@@ -1133,9 +1229,15 @@ export const AiSortPage: React.FC = () => {
         results={reviewResults}
         documentsById={documentsById}
         categories={categories}
+        documentTypeDrafts={documentTypeDrafts}
+        onDocumentTypeDraftChange={handleChangeDocumentTypeDraft}
         categoryDrafts={categoryDrafts}
         onCategoryDraftChange={(docId, category) =>
           setCategoryDrafts((prev) => ({ ...prev, [docId]: category }))
+        }
+        destinationDrafts={destinationDrafts}
+        onDestinationDraftChange={(docId, destination) =>
+          setDestinationDrafts((prev) => ({ ...prev, [docId]: destination }))
         }
         selectedConfirmIds={selectedConfirmIds}
         onToggleConfirmSelect={(docId) =>
