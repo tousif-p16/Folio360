@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 576" width="100%" role="img" aria-label="Folio360 Complete System Architecture" style="font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; background:#FDFDFC;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#171614" />
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7D6551" />
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#C97C63" />
+    </marker>
+  </defs>
+
+  <rect x="20" y="14" width="920" height="82" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="31" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">CLIENT TIER — REACT 19 + VITE 8 + TYPESCRIPT + TAILWIND CSS V4</text>
+  <rect x="45" y="38" width="870" height="48" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="480.0" y="59" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Folio360 Web &amp; Mobile SPA (Desktop Sidebar + Mobile Bottom Nav &amp; Bottom Sheets)</text>
+  <text x="480.0" y="75" text-anchor="middle" font-size="10" fill="#524A42">In-memory JWT access token + HttpOnly refresh &amp; f360_csrf cookie | pdfjs-dist Thumbnails | Canvas Cropper | Client QR &amp; DOCX Export</text>
+
+  <rect x="20" y="118" width="560" height="184" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="135" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">BACKEND WEB TIER — FASTAPI ASGI3 (VERIFIEDUVICORNCONFIG)</text>
+  <rect x="38" y="144" width="524" height="44" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="300.0" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Security Middleware Stack</text>
+  <text x="300.0" y="181" text-anchor="middle" font-size="10" fill="#524A42">CORS -&gt; SecurityHeaders -&gt; OAuthSecurityResponseMW -&gt; SelectiveGZip -&gt; BodySizeLimit</text>
+  <rect x="38" y="198" width="252" height="44" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="164.0" y="219" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">17 Feature Routers (/api/v1/*)</text>
+  <text x="164.0" y="235" text-anchor="middle" font-size="10" fill="#524A42">Rate Limiter: Memory / Redis Lua</text>
+  <rect x="308" y="198" width="254" height="44" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="435.0" y="219" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Domain Services &amp; Storage API</text>
+  <text x="435.0" y="235" text-anchor="middle" font-size="10" fill="#524A42">Auth, OAuth, Profile, Vault, Resume, Sharing</text>
+  <rect x="38" y="250" width="524" height="40" rx="8" fill="#EFEAE2" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="300.0" y="271" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Sync Session Pool + NullPool DB Readiness Guard (/health/ready)</text>
+  <text x="300.0" y="287" text-anchor="middle" font-size="10" fill="#524A42">SQLAlchemy 2.0 | hide_parameters=True | BoundedSemaphore(2)</text>
+
+  <rect x="600" y="118" width="340" height="184" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="612" y="135" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">ASYNC WORKERS &amp; HYBRID AI / ML</text>
+  <rect x="618" y="144" width="144" height="58" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="690.0" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Storage Worker</text>
+  <text x="690.0" y="181" text-anchor="middle" font-size="10" fill="#524A42">app.worker (5s)</text>
+  <text x="690.0" y="195" text-anchor="middle" font-size="10" fill="#524A42">Tigris Sync &amp; Purge</text>
+  <rect x="778" y="144" width="144" height="58" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="850.0" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">AI Sort Worker</text>
+  <text x="850.0" y="181" text-anchor="middle" font-size="10" fill="#524A42">app.ai_sort_worker</text>
+  <text x="850.0" y="195" text-anchor="middle" font-size="10" fill="#524A42">3 Threads (0.4s)</text>
+  <rect x="640" y="214" width="282" height="74" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="781.0" y="235" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Hybrid Quick Sort &amp; AI Pipeline</text>
+  <text x="781.0" y="251" text-anchor="middle" font-size="10" fill="#524A42">PyMuPDF + RapidOCR ONNX -&gt; Local ML</text>
+  <text x="781.0" y="265" text-anchor="middle" font-size="10" fill="#524A42">BGE + MiniLM-L6 + LogReg (v2.0.0)</text>
+  <text x="781.0" y="279" text-anchor="middle" font-size="10" fill="#524A42">5-Key Gemini Failover + Resume AI</text>
+
+  <rect x="20" y="332" width="920" height="228" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="349" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">PERSISTENCE, DUAL-CLOUD OBJECT STORAGE &amp; EXTERNAL INTEGRATIONS</text>
+  <rect x="38" y="368" width="212" height="82" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="144.0" y="389" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">PostgreSQL 17</text>
+  <text x="144.0" y="405" text-anchor="middle" font-size="10" fill="#524A42">33 Tables | Alembic 0031</text>
+  <text x="144.0" y="419" text-anchor="middle" font-size="10" fill="#524A42">Split Roles: migrator DDL</text>
+  <text x="144.0" y="433" text-anchor="middle" font-size="10" fill="#524A42">&amp; app DML (no DDL privs)</text>
+  <text x="144.0" y="447" text-anchor="middle" font-size="10" fill="#524A42">FOR UPDATE SKIP LOCKED</text>
+  <rect x="266" y="368" width="206" height="82" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="369.0" y="389" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Backblaze B2 (Primary)</text>
+  <text x="369.0" y="405" text-anchor="middle" font-size="10" fill="#524A42">quarantine/&lt;uid&gt;/&lt;did&gt;</text>
+  <text x="369.0" y="419" text-anchor="middle" font-size="10" fill="#524A42">-&gt; trusted/&lt;uid&gt;/&lt;did&gt;</text>
+  <text x="369.0" y="433" text-anchor="middle" font-size="10" fill="#524A42">Presigned S3v4 URLs</text>
+  <text x="369.0" y="447" text-anchor="middle" font-size="10" fill="#524A42">SHA-256 Verified</text>
+  <rect x="488" y="368" width="206" height="82" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="591.0" y="389" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Tigris S3 (Replica)</text>
+  <text x="591.0" y="405" text-anchor="middle" font-size="10" fill="#524A42">Async Stream Replication</text>
+  <text x="591.0" y="419" text-anchor="middle" font-size="10" fill="#524A42">SHA-256 Read-Back Audit</text>
+  <text x="591.0" y="433" text-anchor="middle" font-size="10" fill="#524A42">Retention &amp; DR Restore</text>
+  <text x="591.0" y="447" text-anchor="middle" font-size="10" fill="#524A42">StorageRecoveryEvent</text>
+  <rect x="710" y="368" width="196" height="82" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="808.0" y="389" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">ClamAV + Redis (Opt.)</text>
+  <text x="808.0" y="405" text-anchor="middle" font-size="10" fill="#524A42">clamd zINSTREAM (3310)</text>
+  <text x="808.0" y="419" text-anchor="middle" font-size="10" fill="#524A42">Fail-Closed Scan Gate</text>
+  <text x="808.0" y="433" text-anchor="middle" font-size="10" fill="#524A42">Redis ZSET Rate Limit</text>
+  <text x="808.0" y="447" text-anchor="middle" font-size="10" fill="#524A42">(Multi-Worker Prod)</text>
+
+  <rect x="38" y="468" width="434" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="255.0" y="489" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">OAuth 2.0 / OIDC &amp; GitHub Portfolio Providers</text>
+  <text x="255.0" y="505" text-anchor="middle" font-size="10" fill="#524A42">Google Login (OIDC JWKS RS256 &gt;=2048b) | GitHub Login (PKCE AES-GCM)</text>
+  <text x="255.0" y="519" text-anchor="middle" font-size="10" fill="#524A42">Separate GitHub Portfolio OAuth App (read:user repo)</text>
+  <rect x="488" y="468" width="418" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="697.0" y="489" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">External AI &amp; Transactional Messaging</text>
+  <text x="697.0" y="505" text-anchor="middle" font-size="10" fill="#524A42">Google Gemini API (Quick Sort Keys 1+4, Stage 6 Key, Resume AI)</text>
+  <text x="697.0" y="519" text-anchor="middle" font-size="10" fill="#524A42">SMTP STARTTLS / SSL (Verify, Password Reset, Email Change)</text>
+
+  <line x1="480" y1="86" x2="300" y2="144" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="345.8" y="100" width="88.4" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="390" y="110" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">HTTPS / API v1</text>
+  <line x1="562" y1="220" x2="618" y2="173" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="543.0" y="181" width="94.0" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="590" y="191" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">Jobs / Replicas</text>
+  <line x1="850" y1="202" x2="850" y2="214" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="144" y1="290" x2="144" y2="368" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="99.8" y="314" width="88.4" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="144" y="324" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">SQLAlchemy DML</text>
+  <line x1="368" y1="290" x2="368" y2="368" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="321.0" y="314" width="94.0" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="368" y="324" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">Boto3 Put / Get</text>
+  <polyline points="628,202 628,316 186,316 186,368" fill="none" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="364.6" y="301" width="110.8" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="420" y="311" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">SKIP LOCKED / Sync</text>
+  <line x1="472" y1="409" x2="488" y2="409" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="463.8" y="389" width="32.4" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="480" y="399" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">Sync</text>
+  <polyline points="562,260 590,260 590,348 808,348 808,368" fill="none" stroke="#171614" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)" />
+  <rect x="645.4" y="333" width="105.2" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="698" y="343" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">Scan / Rate Limit</text>
+  <polyline points="922,250 930,250 930,506 906,506" fill="none" stroke="#7D6551" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-accent)" />
+  <rect x="864.2" y="345" width="71.6" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="900" y="355" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">Gemini HTTP</text>
+</svg>

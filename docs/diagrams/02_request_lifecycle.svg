@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 496" width="100%" role="img" aria-label="Frontend to Backend Request Lifecycle and Security Pipeline" style="font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; background:#FDFDFC;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#171614" />
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7D6551" />
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#C97C63" />
+    </marker>
+  </defs>
+
+  <rect x="25" y="22" width="165" height="76" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="107.5" y="43" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">React Page / Hook</text>
+  <text x="107.5" y="59" text-anchor="middle" font-size="10" fill="#524A42">useApiQuery / Submit</text>
+  <text x="107.5" y="73" text-anchor="middle" font-size="10" fill="#524A42">No tokens in localStorage</text>
+  <rect x="225" y="22" width="185" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="317.5" y="43" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">httpClient (http.ts)</text>
+  <text x="317.5" y="59" text-anchor="middle" font-size="10" fill="#524A42">In-memory tokenStore</text>
+  <text x="317.5" y="73" text-anchor="middle" font-size="10" fill="#524A42">401 Refresh Coalescer</text>
+  <text x="317.5" y="87" text-anchor="middle" font-size="10" fill="#524A42">CSRF Double-Submit</text>
+  <rect x="445" y="22" width="225" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="557.5" y="43" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">ASGI Security Pipeline</text>
+  <text x="557.5" y="59" text-anchor="middle" font-size="10" fill="#524A42">CORSMiddleware</text>
+  <text x="557.5" y="73" text-anchor="middle" font-size="10" fill="#524A42">SecurityHeaders + OAuthMW</text>
+  <text x="557.5" y="87" text-anchor="middle" font-size="10" fill="#524A42">BodyLimit (2 / 12 MiB)</text>
+  <rect x="705" y="22" width="210" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="810.0" y="43" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Auth &amp; Rate Dependencies</text>
+  <text x="810.0" y="59" text-anchor="middle" font-size="10" fill="#524A42">resolve_client_ip()</text>
+  <text x="810.0" y="73" text-anchor="middle" font-size="10" fill="#524A42">SlidingWindowRateLimiter</text>
+  <text x="810.0" y="87" text-anchor="middle" font-size="10" fill="#524A42">JWT + auth_version Check</text>
+
+  <line x1="190" y1="60" x2="225" y2="60" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="410" y1="60" x2="445" y2="60" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="402.4" y="45" width="49.2" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="427" y="55" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">fetch()</text>
+  <line x1="670" y1="60" x2="705" y2="60" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <rect x="705" y="144" width="210" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="810.0" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">FastAPI Router Layer</text>
+  <text x="810.0" y="181" text-anchor="middle" font-size="10" fill="#524A42">17 API Routers (/api/v1/*)</text>
+  <text x="810.0" y="195" text-anchor="middle" font-size="10" fill="#524A42">Pydantic Request Validate</text>
+  <text x="810.0" y="209" text-anchor="middle" font-size="10" fill="#524A42">Response Model Serialize</text>
+  <rect x="445" y="144" width="225" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="557.5" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Service &amp; Storage Layer</text>
+  <text x="557.5" y="181" text-anchor="middle" font-size="10" fill="#524A42">Explicit Commit Boundaries</text>
+  <text x="557.5" y="195" text-anchor="middle" font-size="10" fill="#524A42">Ownership user_id Filters</text>
+  <text x="557.5" y="209" text-anchor="middle" font-size="10" fill="#524A42">Sanitized AppException</text>
+  <rect x="225" y="144" width="185" height="76" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="317.5" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">SQLAlchemy &amp; DB / S3</text>
+  <text x="317.5" y="181" text-anchor="middle" font-size="10" fill="#524A42">PostgreSQL 17 DML Role</text>
+  <text x="317.5" y="195" text-anchor="middle" font-size="10" fill="#524A42">FOR UPDATE Locking</text>
+  <text x="317.5" y="209" text-anchor="middle" font-size="10" fill="#524A42">Backblaze B2 / Local</text>
+  <rect x="25" y="144" width="165" height="76" rx="8" fill="#EFEAE2" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="107.5" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Typed Response / Error</text>
+  <text x="107.5" y="181" text-anchor="middle" font-size="10" fill="#524A42">Stripped validation ctx</text>
+  <text x="107.5" y="195" text-anchor="middle" font-size="10" fill="#524A42">5xx -&gt; Generic Message</text>
+  <text x="107.5" y="209" text-anchor="middle" font-size="10" fill="#524A42">Dashboard Invalidations</text>
+
+  <line x1="810" y1="98" x2="810" y2="144" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="774.2" y="106" width="71.6" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="810" y="116" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">Route Match</text>
+  <line x1="705" y1="182" x2="670" y2="182" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="445" y1="182" x2="410" y2="182" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="225" y1="182" x2="190" y2="182" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="165.6" y="167" width="82.8" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="207" y="177" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">JSON Response</text>
+
+  <rect x="25" y="254" width="890" height="222" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="37" y="271" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">401 TOKEN REFRESH &amp; COOKIE CSRF ROTATION FLOW (COALESCED SINGLE IN-FLIGHT PROMISE)</text>
+  <rect x="45" y="286" width="195" height="76" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="142.5" y="307" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">1. Token Expired (401)</text>
+  <text x="142.5" y="323" text-anchor="middle" font-size="10" fill="#524A42">Protected call gets 401</text>
+  <text x="142.5" y="337" text-anchor="middle" font-size="10" fill="#524A42">TOKEN_EXPIRED / INVALID</text>
+  <text x="142.5" y="351" text-anchor="middle" font-size="10" fill="#524A42">Concurrent callers await 1 ref</text>
+  <rect x="270" y="286" width="215" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="377.5" y="307" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">2. POST /auth/refresh</text>
+  <text x="377.5" y="323" text-anchor="middle" font-size="10" fill="#524A42">Reads f360_csrf cookie</text>
+  <text x="377.5" y="337" text-anchor="middle" font-size="10" fill="#524A42">Sets X-CSRF-Token header</text>
+  <text x="377.5" y="351" text-anchor="middle" font-size="10" fill="#524A42">Origin + X-Client-Type: web</text>
+  <rect x="515" y="286" width="200" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="615.0" y="307" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">3. Family Rotation</text>
+  <text x="615.0" y="323" text-anchor="middle" font-size="10" fill="#524A42">Locks user -&gt; refresh_sessions</text>
+  <text x="615.0" y="337" text-anchor="middle" font-size="10" fill="#524A42">Checks reuse -&gt; revokes family</text>
+  <text x="615.0" y="351" text-anchor="middle" font-size="10" fill="#524A42">Preserves immutable auth_time</text>
+  <rect x="740" y="286" width="155" height="76" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="817.5" y="307" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">4. Retry Once</text>
+  <text x="817.5" y="323" text-anchor="middle" font-size="10" fill="#524A42">Updates tokenStore</text>
+  <text x="817.5" y="337" text-anchor="middle" font-size="10" fill="#524A42">Sets new HttpOnly cookie</text>
+  <text x="817.5" y="351" text-anchor="middle" font-size="10" fill="#524A42">Replays queued request</text>
+
+  <line x1="240" y1="324" x2="270" y2="324" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="485" y1="324" x2="515" y2="324" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="715" y1="324" x2="740" y2="324" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <rect x="45" y="386" width="850" height="68" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="470.0" y="407" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Global Exception &amp; Log Sanitization Guard (app/core/exceptions.py + app/core/logging.py)</text>
+  <text x="470.0" y="423" text-anchor="middle" font-size="10" fill="#524A42">Every HTTP 5xx scrubs internals and returns &#x27;Internal server error&#x27; | Validation errors strip raw input values | SecurityFilter redacts Bearer/Cookies/API Keys/JWTs</text>
+</svg>

@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 500" width="100%" role="img" aria-label="Authentication, OAuth PKCE Exchange, and Private Sharing Security Flows" style="font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; background:#FDFDFC;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#171614" />
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7D6551" />
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#C97C63" />
+    </marker>
+  </defs>
+
+  <rect x="20" y="14" width="910" height="144" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="31" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">FLOW 1 — PASSWORD AUTHENTICATION, FAMILY REFRESH ROTATION &amp; RE-AUTHENTICATION</text>
+  <rect x="36" y="44" width="210" height="96" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="141.0" y="65" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Login &amp; Timing Guard</text>
+  <text x="141.0" y="81" text-anchor="middle" font-size="10" fill="#524A42">POST /auth/login</text>
+  <text x="141.0" y="95" text-anchor="middle" font-size="10" fill="#524A42">Email canonicalized lower/trim</text>
+  <text x="141.0" y="109" text-anchor="middle" font-size="10" fill="#524A42">Argon2id verify + DUMMY_HASH</text>
+  <text x="141.0" y="123" text-anchor="middle" font-size="10" fill="#524A42">Locked 15/900s email rate limit</text>
+  <rect x="274" y="44" width="215" height="96" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="381.5" y="65" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">In-Memory JWT + Cookies</text>
+  <text x="381.5" y="81" text-anchor="middle" font-size="10" fill="#524A42">Access JWT (15m, HS256)</text>
+  <text x="381.5" y="95" text-anchor="middle" font-size="10" fill="#524A42">auth_version + immutable auth_time</text>
+  <text x="381.5" y="109" text-anchor="middle" font-size="10" fill="#524A42">Refresh Token: SHA-256 in DB</text>
+  <text x="381.5" y="123" text-anchor="middle" font-size="10" fill="#524A42">Web: HttpOnly cookie + f360_csrf</text>
+  <rect x="516" y="44" width="200" height="96" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="616.0" y="65" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Refresh Family Rotation</text>
+  <text x="616.0" y="81" text-anchor="middle" font-size="10" fill="#524A42">POST /auth/refresh (+ X-CSRF-Token)</text>
+  <text x="616.0" y="95" text-anchor="middle" font-size="10" fill="#524A42">Row lock user -&gt; refresh_sessions</text>
+  <text x="616.0" y="109" text-anchor="middle" font-size="10" fill="#524A42">Token reuse -&gt; Revoke entire family</text>
+  <text x="616.0" y="123" text-anchor="middle" font-size="10" fill="#524A42">Sliding 14d / Abs 30d bounds</text>
+  <rect x="742" y="44" width="172" height="96" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="828.0" y="65" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Sensitive Ops Gate</text>
+  <text x="828.0" y="81" text-anchor="middle" font-size="10" fill="#524A42">Change Email / Disconnect /</text>
+  <text x="828.0" y="95" text-anchor="middle" font-size="10" fill="#524A42">Delete Account require:</text>
+  <text x="828.0" y="109" text-anchor="middle" font-size="10" fill="#524A42">Password OR OAuth-only</text>
+  <text x="828.0" y="123" text-anchor="middle" font-size="10" fill="#524A42">fresh auth_time &lt;= 300s</text>
+
+  <line x1="246" y1="92" x2="274" y2="92" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="489" y1="92" x2="516" y2="92" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="716" y1="92" x2="742" y2="92" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <rect x="20" y="176" width="910" height="148" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="193" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">FLOW 2 — 3-PHASE OAUTH (GOOGLE / GITHUB) — ZERO EMAIL-ONLY AUTO-MERGE &amp; ZERO NETWORK LOCKS</text>
+  <rect x="36" y="206" width="206" height="100" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="139.0" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">1. /oauth/{provider}/start</text>
+  <text x="139.0" y="243" text-anchor="middle" font-size="10" fill="#524A42">Validate exact redirect URI</text>
+  <text x="139.0" y="257" text-anchor="middle" font-size="10" fill="#524A42">Encrypt PKCE S256 (AES-256-GCM)</text>
+  <text x="139.0" y="271" text-anchor="middle" font-size="10" fill="#524A42">Google JWKS RS256 &gt;= 2048-bit</text>
+  <text x="139.0" y="285" text-anchor="middle" font-size="10" fill="#524A42">Set Web State Binding Cookie</text>
+  <rect x="268" y="206" width="224" height="100" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="380.0" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">2. Callback Phase 1 &amp; 2</text>
+  <text x="380.0" y="243" text-anchor="middle" font-size="10" fill="#524A42">Phase 1: Lock state -&gt; scrub</text>
+  <text x="380.0" y="257" text-anchor="middle" font-size="10" fill="#524A42">  pkce_verifier to &#x27;[CONSUMED]&#x27;</text>
+  <text x="380.0" y="271" text-anchor="middle" font-size="10" fill="#524A42">Phase 2: Close DB Tx before HTTP</text>
+  <text x="380.0" y="285" text-anchor="middle" font-size="10" fill="#524A42">  Verify ID token / verified email</text>
+  <rect x="518" y="206" width="200" height="100" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="618.0" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">3. Phase 3 Account Resolve</text>
+  <text x="618.0" y="243" text-anchor="middle" font-size="10" fill="#524A42">Match (provider, provider_user_id)</text>
+  <text x="618.0" y="257" text-anchor="middle" font-size="10" fill="#524A42">NO unsafe email-only merge</text>
+  <text x="618.0" y="271" text-anchor="middle" font-size="10" fill="#524A42">SAVEPOINT creates/links user</text>
+  <text x="618.0" y="285" text-anchor="middle" font-size="10" fill="#524A42">Mint 60s OAuthExchangeCode</text>
+  <rect x="744" y="206" width="170" height="100" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="829.0" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">4. POST /oauth/exchange</text>
+  <text x="829.0" y="243" text-anchor="middle" font-size="10" fill="#524A42">URL scrubbed on mount</text>
+  <text x="829.0" y="257" text-anchor="middle" font-size="10" fill="#524A42">Verify single-use code +</text>
+  <text x="829.0" y="271" text-anchor="middle" font-size="10" fill="#524A42">exchange_code_verifier + cookie</text>
+  <text x="829.0" y="285" text-anchor="middle" font-size="10" fill="#524A42">-&gt; Issue Access + Refresh</text>
+
+  <line x1="242" y1="256" x2="268" y2="256" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="492" y1="256" x2="518" y2="256" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="718" y1="256" x2="744" y2="256" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <rect x="20" y="342" width="910" height="142" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="359" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">FLOW 3 — EXPIRING PRIVATE SHARE LINKS &amp; PRIVACY-PRESERVING PUBLIC PROFILES</text>
+  <rect x="36" y="372" width="274" height="96" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="173.0" y="393" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Share Link Creation &amp; Recovery (0029)</text>
+  <text x="173.0" y="409" text-anchor="middle" font-size="10" fill="#524A42">POST /sharing/links (selected item IDs)</text>
+  <text x="173.0" y="423" text-anchor="middle" font-size="10" fill="#524A42">Store SHA-256 -&gt; token_hash</text>
+  <text x="173.0" y="437" text-anchor="middle" font-size="10" fill="#524A42">Store AES-256-GCM -&gt; token_ciphertext</text>
+  <text x="173.0" y="451" text-anchor="middle" font-size="10" fill="#524A42">(Allows owner re-copy + single-click revoke)</text>
+  <rect x="340" y="372" width="276" height="96" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="478.0" y="393" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Scoped Bundle &amp; Document Access</text>
+  <text x="478.0" y="409" text-anchor="middle" font-size="10" fill="#524A42">GET /sharing/access/{token}</text>
+  <text x="478.0" y="423" text-anchor="middle" font-size="10" fill="#524A42">Verify active owner, non-expired, unrevoked</text>
+  <text x="478.0" y="437" text-anchor="middle" font-size="10" fill="#524A42">Strict item allowlist + allow_download flag</text>
+  <text x="478.0" y="451" text-anchor="middle" font-size="10" fill="#524A42">Presigned / HMAC URLs for docs only</text>
+  <rect x="646" y="372" width="268" height="96" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="780.0" y="393" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Public Profile &amp; Analytics Privacy</text>
+  <text x="780.0" y="409" text-anchor="middle" font-size="10" fill="#524A42">GET /public/profiles/{slug}</text>
+  <text x="780.0" y="423" text-anchor="middle" font-size="10" fill="#524A42">Strips DOB, private contacts, interests</text>
+  <text x="780.0" y="437" text-anchor="middle" font-size="10" fill="#524A42">Blocks CGPA &amp; marksheet docs completely</text>
+  <text x="780.0" y="451" text-anchor="middle" font-size="10" fill="#524A42">Excludes owner/localhost/prefetch from views</text>
+
+  <line x1="310" y1="420" x2="340" y2="420" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+</svg>

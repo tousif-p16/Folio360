@@ -1,0 +1,36 @@
+sequenceDiagram
+  autonumber
+  actor User
+  participant UI as Quick Sort UI / Upload Modal
+  participant API as FastAPI (/documents & /ai-sort)
+  participant Scan as ClamAV + Storage (B2)
+  participant PG as PostgreSQL (Jobs & Analyses)
+  participant W as AI Sort Worker (3 Threads)
+  participant ML as Preprocessor + Local ML
+  participant Gem as Gemini Vision (5-Key Failover)
+
+  User->>UI: Mass select up to 20 PDF/JPEG/PNG files
+  UI->>API: POST /api/v1/documents (per file)
+  API->>Scan: Magic-byte & structure check -> B2 quarantine -> ClamAV -> B2 trusted
+  API->>PG: Document(ready, trusted, sha256)
+  UI->>API: POST /api/v1/ai-sort/jobs (document_ids)
+  API->>PG: Create AiSortJob + AiSortJobItems (idempotent / overlap checked)
+  UI-->>User: Pinned right-hand pop-down notification + polling
+  W->>PG: Claim pending item (FOR UPDATE SKIP LOCKED, attempt_count+1)
+  W->>Scan: Fetch trusted bytes & verify SHA-256
+  W->>ML: Extract text (PyMuPDF / RapidOCR) -> Local Classifier (v2.0.0)
+  alt Local high/medium trusted (is_production_sufficient=True)
+    ML-->>W: LocalPrediction (provider='local_ml', zero external calls)
+  else Low confidence, OOD, or sparse text
+    W->>Gem: Adaptive page inspection + responseSchema + key rotation
+    alt Gemini succeeds
+      Gem-->>W: Structured 26-class JSON (is_verified=False)
+    else All keys exhausted / cooldown
+      W->>ML: Eligible local fallback or safe manual_review (is_verified=False)
+    end
+  end
+  W->>PG: Attempt-fenced save to document_analyses.ai_sort_* & job progress
+  UI->>API: GET /ai-sort/jobs/{id} -> completed; fetch GET /ai-sort/documents/{id}
+  User->>UI: Review/edit document_type, category, upload_destination
+  UI->>API: POST /ai-sort/confirm
+  API->>PG: Update Document.category & upload_destination + DocumentAnalysis.confirmed_*

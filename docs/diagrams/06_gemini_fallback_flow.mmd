@@ -1,0 +1,28 @@
+flowchart TD
+  Start["Document Ready & SHA-256 Verified"] --> Extract["Extract PDF Page 1 (PyMuPDF / RapidOCR)\nor Normalize Image (EXIF + Resize)"]
+  Extract --> LocalPred["LocalQuickSortClassifier.predict()"]
+  LocalPred --> Expand{"Low / Insuff &\nPages Remaining?"}
+  Expand -->|Yes| ExtraPage["Probe Up to local_probe_limit Pages"] --> TrustCheck
+  Expand -->|No| TrustCheck{"Local Prediction\nTrusted? (v2 / Legacy)"}
+  TrustCheck -->|Yes| SaveLocal["Save provider='local_ml'\nZero Gemini Calls (is_verified=False)"]
+  TrustCheck -->|No| HasGem{"Gemini Key &\nCooldown Inactive?"}
+  HasGem -->|No| Fallback
+  HasGem -->|Yes| PageLoop["Loop Selected Pages (<= 3)"]
+  PageLoop --> RenderSkip{"embedded_text\n>= 200 chars?"}
+  RenderSkip -->|Yes| TextOnly["Send Text Only (Skip JPEG Render)"]
+  RenderSkip -->|No| WithImg["render_pages_for_vision() -> Text + JPEG"]
+  TextOnly --> KeyRot
+  WithImg --> KeyRot["Order Keys via _KeySlotHealthTracker\n(Healthy -> Cooled -> Rejected)"]
+  KeyRot --> CallGem["POST Gemini generateContent\ntemp=0.0, responseSchema (26 types)"]
+  CallGem -->|HTTP 200| MoreCheck{"needs_more_pages or\nlow conf < 0.70?"}
+  MoreCheck -->|"Yes & < 3 req"| PageLoop
+  MoreCheck -->|No| SaveGem["Save provider='gemini'\n(is_verified=False)"]
+  CallGem -->|"429 Rate Limit"| Mark429["Mark Key Cooldown (60s)\nFail-Fast to Next Key"]
+  CallGem -->|"503 / Timeout"| Mark503["Mark Key Cooldown (20s)\nRotate or Retry Final Key"]
+  Mark429 -->|"More Keys?"| KeyRot
+  Mark503 -->|"More Keys?"| KeyRot
+  Mark429 -->|"All Keys Exhausted"| SetCool["Activate Global _GEMINI_COOLDOWN (60s)"] --> Fallback
+  Mark503 -->|"All Keys Exhausted"| SetCool30["Activate Cooldown (<= 30s)"] --> Fallback
+  Fallback{"manifest.is_production_sufficient\nAND clean High/Med local?"}
+  Fallback -->|Yes| SaveLocalFallback["Save provider='local_ml'\n(Offline Resilient Fallback)"]
+  Fallback -->|No| ManualRev["Save provider='manual_review'\nPreserve Text Excerpt & Title\nneeds_review=True"]

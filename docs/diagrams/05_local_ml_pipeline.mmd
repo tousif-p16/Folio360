@@ -1,0 +1,22 @@
+flowchart LR
+  Input["Extracted Text (PyMuPDF or RapidOCR)"] --> Norm["normalize_document_text()\n<= 12,000 chars"]
+  Norm --> LenGate{"char_count >= 80 AND\ntoken_count >= 12?"}
+  LenGate -->|No| Insuff["insufficient_extracted_text\n-> other_document (needs_review)"]
+  LenGate -->|Yes| Feat["FeatureUnion (3 Branches)"]
+  subgraph Feat
+    W["word TfidfVectorizer\n(1,2)-gram, min_df=2\nweight = 0.0 (OOD Count Only)"]
+    S["FastEmbedSemanticTransformer\nBAAI/bge-small-en-v1.5 (384-d)\nweight = 1.0"]
+    C["FastEmbedCrossEncoderTransformer\nMiniLM-L6-v2 vs 10 Cluster Queries\nsigmoid + softmax (20-d), weight = 2.0"]
+  end
+  Feat --> LexGate{"Word TF-IDF\nnonzero >= 5?"}
+  LexGate -->|No| LowOOD1["band = 'low'\nout_of_distribution_low_vocabulary_match"]
+  LexGate -->|Yes| SemGate{"Max Class Centroid\nCosine >= 0.55?"}
+  SemGate -->|No| LowOOD2["band = 'low'\nout_of_distribution_low_semantic_similarity"]
+  SemGate -->|Yes| LogReg["Calibrated LogisticRegression\n(C=6.0, Sigmoid CV) -> 26 Class Probs"]
+  LogReg --> SupGate{"class_train_counts[top]\n>= 3?"}
+  SupGate -->|No| LowSup["band = 'low'\ninsufficient_training_support"]
+  SupGate -->|Yes| BandGate{"top_prob & margin\n(top - 2nd)?"}
+  BandGate -->|"p >= 0.55 & m >= 0.08"| High["band = 'high'\nneeds_review = False"]
+  BandGate -->|"p >= 0.374 & m >= 0.04"| Med["band = 'medium'\nReview Suggestion"]
+  BandGate -->|Else| Low["band = 'low'\nFallback / Manual"]
+  High --> Route["resolve_classification_routing()\n-> (document_type, category, destination)"]

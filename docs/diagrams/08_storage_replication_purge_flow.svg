@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 480" width="100%" role="img" aria-label="Dual-Cloud B2/Tigris Replication, Soft-Delete Purge, and DR Recovery" style="font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; background:#FDFDFC;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#171614" />
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7D6551" />
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#C97C63" />
+    </marker>
+  </defs>
+
+  <rect x="20" y="16" width="910" height="150" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="33" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">PATH 1 — ASYNCHRONOUS TIGRIS SECONDARY REPLICATION (APP/WORKER.PY)</text>
+  <rect x="36" y="46" width="175" height="98" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="123.5" y="67" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">B2 Trusted Commit</text>
+  <text x="123.5" y="83" text-anchor="middle" font-size="10" fill="#524A42">Trusted object in B2</text>
+  <text x="123.5" y="97" text-anchor="middle" font-size="10" fill="#524A42">Inserts DocumentReplica</text>
+  <text x="123.5" y="111" text-anchor="middle" font-size="10" fill="#524A42">status = &#x27;pending&#x27;</text>
+  <text x="123.5" y="125" text-anchor="middle" font-size="10" fill="#524A42">Unique(doc_id, &#x27;tigris&#x27;)</text>
+  <rect x="236" y="46" width="200" height="98" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="336.0" y="67" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Worker Claim (5s Poll)</text>
+  <text x="336.0" y="83" text-anchor="middle" font-size="10" fill="#524A42">Reset locks &gt; 300s stale</text>
+  <text x="336.0" y="97" text-anchor="middle" font-size="10" fill="#524A42">Claim 1 pending/retrying</text>
+  <text x="336.0" y="111" text-anchor="middle" font-size="10" fill="#524A42">FOR UPDATE SKIP LOCKED</text>
+  <text x="336.0" y="125" text-anchor="middle" font-size="10" fill="#524A42">Commit &#x27;processing&#x27; lock</text>
+  <rect x="462" y="46" width="224" height="98" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="574.0" y="67" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Stream &amp; SHA-256 Read-Back</text>
+  <text x="574.0" y="83" text-anchor="middle" font-size="10" fill="#524A42">Stream iter_chunks B2 -&gt; Tigris</text>
+  <text x="574.0" y="97" text-anchor="middle" font-size="10" fill="#524A42">Never trust S3 ETag alone:</text>
+  <text x="574.0" y="111" text-anchor="middle" font-size="10" fill="#524A42">Compute SHA-256 + bytes</text>
+  <text x="574.0" y="125" text-anchor="middle" font-size="10" fill="#524A42">directly on Tigris stream</text>
+  <rect x="712" y="46" width="202" height="98" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="813.0" y="67" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Replica Settled / Retry</text>
+  <text x="813.0" y="83" text-anchor="middle" font-size="10" fill="#524A42">Match -&gt; &#x27;completed&#x27;</text>
+  <text x="813.0" y="97" text-anchor="middle" font-size="10" fill="#524A42">Mismatch -&gt; delete bad copy</text>
+  <text x="813.0" y="111" text-anchor="middle" font-size="10" fill="#524A42">Backoff 15s..900s (max 5)</text>
+  <text x="813.0" y="125" text-anchor="middle" font-size="10" fill="#524A42">Terminal -&gt; &#x27;failed&#x27;</text>
+
+  <line x1="211" y1="95" x2="236" y2="95" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="436" y1="95" x2="462" y2="95" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="686" y1="95" x2="712" y2="95" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <rect x="20" y="186" width="910" height="134" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="203" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">PATH 2 — SOFT DELETION, 30-DAY RETENTION &amp; HARD ACCOUNT PURGE</text>
+  <rect x="36" y="214" width="210" height="88" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="141.0" y="235" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Soft Delete (409 Guard)</text>
+  <text x="141.0" y="251" text-anchor="middle" font-size="10" fill="#524A42">Blocks if linked unless ?force=true</text>
+  <text x="141.0" y="265" text-anchor="middle" font-size="10" fill="#524A42">is_deleted=True, pending_delete</text>
+  <text x="141.0" y="279" text-anchor="middle" font-size="10" fill="#524A42">purge_after = now + 30d</text>
+  <text x="141.0" y="293" text-anchor="middle" font-size="10" fill="#524A42">Replica &#x27;completed&#x27; -&gt; &#x27;retained&#x27;</text>
+  <rect x="274" y="214" width="206" height="88" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="377.0" y="235" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Purge Due Check</text>
+  <text x="377.0" y="251" text-anchor="middle" font-size="10" fill="#524A42">process_expired_document_purges()</text>
+  <text x="377.0" y="265" text-anchor="middle" font-size="10" fill="#524A42">Where purge_after &lt;= now</text>
+  <text x="377.0" y="279" text-anchor="middle" font-size="10" fill="#524A42">Claim batch &lt;= 10 SKIP LOCKED</text>
+  <rect x="508" y="214" width="206" height="88" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="611.0" y="235" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Storage Delete &amp; Verify</text>
+  <text x="611.0" y="251" text-anchor="middle" font-size="10" fill="#524A42">Delete B2 primary object</text>
+  <text x="611.0" y="265" text-anchor="middle" font-size="10" fill="#524A42">Delete Tigris replica object</text>
+  <text x="611.0" y="279" text-anchor="middle" font-size="10" fill="#524A42">Confirm head_object.exists=False</text>
+  <rect x="742" y="214" width="172" height="88" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="828.0" y="235" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">DB &amp; Account Cleanup</text>
+  <text x="828.0" y="251" text-anchor="middle" font-size="10" fill="#524A42">Delete Document row</text>
+  <text x="828.0" y="265" text-anchor="middle" font-size="10" fill="#524A42">(CASCADE replicas/analyses)</text>
+  <text x="828.0" y="279" text-anchor="middle" font-size="10" fill="#524A42">If inactive account has 0 docs</text>
+  <text x="828.0" y="293" text-anchor="middle" font-size="10" fill="#524A42">-&gt; Hard-delete User</text>
+
+  <line x1="246" y1="258" x2="274" y2="258" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="480" y1="258" x2="508" y2="258" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="714" y1="258" x2="742" y2="258" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <rect x="20" y="340" width="910" height="124" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="32" y="357" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">PATH 3 — AUDITED TIGRIS-TO-B2 DISASTER RECOVERY (SCRIPTS/RECOVER_FROM_TIGRIS.PY)</text>
+  <rect x="36" y="368" width="260" height="78" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="166.0" y="389" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">1. Pre-Check &amp; Operator Audit</text>
+  <text x="166.0" y="405" text-anchor="middle" font-size="10" fill="#524A42">Requires --operator attribution</text>
+  <text x="166.0" y="419" text-anchor="middle" font-size="10" fill="#524A42">Checks B2 health (aborts 409 if OK)</text>
+  <text x="166.0" y="433" text-anchor="middle" font-size="10" fill="#524A42">Verifies Tigris replica completed/retained</text>
+  <rect x="336" y="368" width="280" height="78" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="476.0" y="389" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">2. Tigris Verification &amp; Restore Stream</text>
+  <text x="476.0" y="405" text-anchor="middle" font-size="10" fill="#524A42">Verifies Tigris SHA-256 == doc.sha256</text>
+  <text x="476.0" y="419" text-anchor="middle" font-size="10" fill="#524A42">Streams Tigris -&gt; B2 under storage_key</text>
+  <text x="476.0" y="433" text-anchor="middle" font-size="10" fill="#524A42">Verifies restored B2 SHA-256 &amp; byte length</text>
+  <rect x="656" y="368" width="258" height="78" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="785.0" y="389" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">3. Immutable Audit Record</text>
+  <text x="785.0" y="405" text-anchor="middle" font-size="10" fill="#524A42">Inserts StorageRecoveryEvent</text>
+  <text x="785.0" y="419" text-anchor="middle" font-size="10" fill="#524A42">Records original &amp; restored checksums</text>
+  <text x="785.0" y="433" text-anchor="middle" font-size="10" fill="#524A42">status: completed | checksum_mismatch</text>
+
+  <line x1="296" y1="407" x2="336" y2="407" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="616" y1="407" x2="656" y2="407" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+</svg>

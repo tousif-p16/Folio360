@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  participant UI as React Component / Hook
+  participant HTTP as httpClient (src/services/http.ts)
+  participant MW as ASGI Middleware Stack
+  participant Dep as Deps (RateLimit + Auth)
+  participant Route as FastAPI Route + Pydantic
+  participant Svc as Service + SQLAlchemy Session
+
+  UI->>HTTP: Service call (e.g. documentsService.list())
+  HTTP->>HTTP: Attach Authorization: Bearer (in-memory tokenStore)
+  HTTP->>MW: fetch(/api/v1/..., credentials='include', cache='no-store')
+  MW->>MW: CORSMiddleware -> SecurityHeaders -> GZip -> BodySizeLimit
+  MW->>Dep: rate_limit_dependency(client.host IP bucket)
+  Dep->>Dep: get_current_verified_user(): verify HS256 JWT + auth_version + email_verified
+  Dep->>Route: Inject AuthenticatedUser + DB Session (get_db)
+  Route->>Svc: Execute business logic in transaction
+  Svc-->>Route: Domain ORM / DTO result
+  Route-->>HTTP: Validated Pydantic JSON + Security Headers
+  alt Access Token Expired (401 TOKEN_EXPIRED)
+    HTTP->>MW: Coalesced POST /api/v1/auth/refresh + X-CSRF-Token + HttpOnly Cookie
+    MW-->>HTTP: Rotated Access JWT + Set-Cookie
+    HTTP->>MW: Retry original request once
+  end
+  HTTP-->>UI: Typed DTO or normalized ApiClientError

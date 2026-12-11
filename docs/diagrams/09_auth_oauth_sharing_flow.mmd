@@ -1,0 +1,16 @@
+flowchart TB
+  subgraph Auth["1. Credential Auth & Refresh Rotation"]
+    L["POST /auth/login\nArgon2id + DummyHash"] --> Tokens["15m HS256 Access JWT (In-Memory)\n14d/30d Refresh Session (HttpOnly Cookie + f360_csrf)"]
+    Tokens --> Rot["POST /auth/refresh\nSingle-Use Family Rotation\nReuse -> Revoke Entire family_id"]
+  end
+
+  subgraph OAuth["2. Stage 3C 3-Phase OAuth + Exchange Code"]
+    OS["GET /auth/oauth/{provider}/start\nEncrypted PKCE (v1: AES-GCM) + Web Binding Cookie"] --> OC["Callback (1. Scrub [CONSUMED]\n2. HTTP/JWKS Outside DB Tx\n3. Mint 60s Single-Use ExchangeCode)"]
+    OC --> OE["POST /auth/oauth/exchange\nVerify PKCE + Binding Cookie -> Session"]
+  end
+
+  subgraph Sharing["3. Private Expiring Share Links & Public Portfolio Privacy"]
+    SC["POST /sharing/links\nSelect Specific Projects / Certs / Docs"] --> Hash["SHA-256(token) -> token_hash\nAES-256-GCM(token) -> token_ciphertext"]
+    Hash --> Access["GET /sharing/access/{token}\nCheck Active, Expiry, Owner Active\nFilter to Scoped Items + Presigned Docs"]
+    Pub["GET /public/profiles/{slug}\nOmit DOB, CGPA, Marksheets, Private Items\nSelf/Loopback Excluded from View Stats"]
+  end

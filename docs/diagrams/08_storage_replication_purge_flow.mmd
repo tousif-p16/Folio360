@@ -1,0 +1,15 @@
+flowchart TB
+  Prom["Trusted Promotion on Backblaze B2"] --> Enq["enqueue_tigris_replica()\nDocumentReplica(status='pending')"]
+  Enq --> SW["app.worker (5s Cycle)"]
+  SW --> RecovJobs["recover_abandoned_replication_jobs()\nStale lock > 300s"]
+  SW --> Claim["process_next_replication_job()\nSKIP LOCKED -> status='processing'"]
+  Claim --> Stream["Stream B2 Primary -> Tigris Secondary\nRead-Back Verify SHA-256 & byte_length"]
+  Stream -->|Match| DoneRep["status = 'completed'"]
+  Stream -->|"Mismatch / Error"| Retry["Delete Bad Object; Backoff 15*2^(a-1) <= 900s\nMax 5 Attempts -> 'failed'"]
+
+  SoftDel["User Deletes Doc / Account\nis_deleted=True, pending_delete\npurge_after = now + 30d"] --> PurgeJob["process_expired_document_purges()\npurge_after <= now"]
+  PurgeJob --> DelObj["Delete B2 + Delete Tigris\nVerify head_object.exists == False"]
+  DelObj --> HardDel["Delete Document Row + Orphaned Account"]
+
+  Incident["Primary B2 Missing / Corrupt"] --> DR["scripts/recover_from_tigris.py\nCheck Primary -> Verify Tigris SHA-256"]
+  DR --> Restore["Stream Tigris -> B2 + Verify SHA-256\nRecord StorageRecoveryEvent"]

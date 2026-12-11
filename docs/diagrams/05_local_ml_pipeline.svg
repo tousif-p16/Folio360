@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 524" width="100%" role="img" aria-label="Local Hybrid Machine Learning Inference Pipeline (v2.0.0)" style="font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; background:#FDFDFC;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#171614" />
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7D6551" />
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#C97C63" />
+    </marker>
+  </defs>
+
+  <rect x="25" y="28" width="175" height="78" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="112.5" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">1. Text Normalization</text>
+  <text x="112.5" y="65" text-anchor="middle" font-size="10" fill="#524A42">normalize_document_text()</text>
+  <text x="112.5" y="79" text-anchor="middle" font-size="10" fill="#524A42">Whitespace collapse</text>
+  <text x="112.5" y="93" text-anchor="middle" font-size="10" fill="#524A42">Cap at 12,000 chars</text>
+  <rect x="235" y="28" width="185" height="78" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="327.5" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">2. Length &amp; Token Gate</text>
+  <text x="327.5" y="65" text-anchor="middle" font-size="10" fill="#524A42">MIN_CHARS &gt;= 80</text>
+  <text x="327.5" y="79" text-anchor="middle" font-size="10" fill="#524A42">MIN_TOKENS &gt;= 12</text>
+  <text x="327.5" y="93" text-anchor="middle" font-size="10" fill="#524A42">(else &#x27;insufficient&#x27;)</text>
+
+  <rect x="455" y="14" width="470" height="166" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="467" y="31" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">3. FEATURE EXTRACTION (NO ONNX SESSIONS PICKLED)</text>
+  <rect x="470" y="38" width="140" height="128" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="540.0" y="59" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Word TF-IDF</text>
+  <text x="540.0" y="75" text-anchor="middle" font-size="10" fill="#524A42">(1,2)-gram, min_df=2</text>
+  <text x="540.0" y="89" text-anchor="middle" font-size="10" fill="#524A42">max_features=10,000</text>
+  <text x="540.0" y="103" text-anchor="middle" font-size="10" fill="#524A42">sublinear_tf=True</text>
+  <text x="540.0" y="117" text-anchor="middle" font-size="10" fill="#524A42">weight = 0.0 in union</text>
+  <text x="540.0" y="131" text-anchor="middle" font-size="10" fill="#524A42">(Strict Lexical OOD</text>
+  <text x="540.0" y="145" text-anchor="middle" font-size="10" fill="#524A42">nonzero_features)</text>
+  <rect x="620" y="38" width="145" height="128" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="692.5" y="59" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Bi-Encoder (w=1.0)</text>
+  <text x="692.5" y="75" text-anchor="middle" font-size="10" fill="#524A42">BAAI/bge-small-en-v1.5</text>
+  <text x="692.5" y="89" text-anchor="middle" font-size="10" fill="#524A42">384-d Unit Vector</text>
+  <text x="692.5" y="103" text-anchor="middle" font-size="10" fill="#524A42">Head 950 + Tail 450</text>
+  <text x="692.5" y="117" text-anchor="middle" font-size="10" fill="#524A42">Stores 26 Per-Class</text>
+  <text x="692.5" y="131" text-anchor="middle" font-size="10" fill="#524A42">L2 Centroids for</text>
+  <text x="692.5" y="145" text-anchor="middle" font-size="10" fill="#524A42">Cosine OOD Gate</text>
+  <rect x="775" y="38" width="136" height="128" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="843.0" y="59" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Cross-Encoder (w=2)</text>
+  <text x="843.0" y="75" text-anchor="middle" font-size="10" fill="#524A42">ms-marco-MiniLM-L6</text>
+  <text x="843.0" y="89" text-anchor="middle" font-size="10" fill="#524A42">10 Cluster Queries</text>
+  <text x="843.0" y="103" text-anchor="middle" font-size="10" fill="#524A42">Head 450 + Tail 150</text>
+  <text x="843.0" y="117" text-anchor="middle" font-size="10" fill="#524A42">10x Sigmoid(logits)</text>
+  <text x="843.0" y="131" text-anchor="middle" font-size="10" fill="#524A42">+ 10x Softmax(logits)</text>
+  <text x="843.0" y="145" text-anchor="middle" font-size="10" fill="#524A42">= 20 Dense Features</text>
+
+  <rect x="25" y="206" width="195" height="76" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="122.5" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">4a. Lexical OOD Gate</text>
+  <text x="122.5" y="243" text-anchor="middle" font-size="10" fill="#524A42">Tfidf nonzero &lt; 5 -&gt;</text>
+  <text x="122.5" y="257" text-anchor="middle" font-size="10" fill="#524A42">band = &#x27;low&#x27;</text>
+  <text x="122.5" y="271" text-anchor="middle" font-size="10" fill="#524A42">&#x27;low_vocabulary_match&#x27;</text>
+  <rect x="245" y="206" width="215" height="76" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="352.5" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">4b. Semantic Centroid Gate</text>
+  <text x="352.5" y="243" text-anchor="middle" font-size="10" fill="#524A42">max(BGE_vec . centroids)</text>
+  <text x="352.5" y="257" text-anchor="middle" font-size="10" fill="#524A42">&lt; 0.55 -&gt; band = &#x27;low&#x27;</text>
+  <text x="352.5" y="271" text-anchor="middle" font-size="10" fill="#524A42">&#x27;low_semantic_similarity&#x27;</text>
+  <rect x="485" y="206" width="225" height="76" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="597.5" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">5. Calibrated Classifier</text>
+  <text x="597.5" y="243" text-anchor="middle" font-size="10" fill="#524A42">LogisticRegression(C=6.0)</text>
+  <text x="597.5" y="257" text-anchor="middle" font-size="10" fill="#524A42">class_weight=&#x27;balanced&#x27;</text>
+  <text x="597.5" y="271" text-anchor="middle" font-size="10" fill="#524A42">Sigmoid CV (GroupKFold=3)</text>
+  <rect x="735" y="206" width="190" height="76" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="830.0" y="227" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">6. Class Support Gate</text>
+  <text x="830.0" y="243" text-anchor="middle" font-size="10" fill="#524A42">class_train_counts[top]</text>
+  <text x="830.0" y="257" text-anchor="middle" font-size="10" fill="#524A42">&gt;= min_class_support (3)</text>
+  <text x="830.0" y="271" text-anchor="middle" font-size="10" fill="#524A42">(else band = &#x27;low&#x27;)</text>
+
+  <rect x="25" y="312" width="900" height="108" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="37" y="329" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">7. CONFIDENCE &amp; MARGIN CALIBRATION THRESHOLDS (TUNED STRICTLY ON VALIDATION SET)</text>
+  <rect x="45" y="340" width="265" height="66" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="177.5" y="361" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">HIGH Confidence Band</text>
+  <text x="177.5" y="377" text-anchor="middle" font-size="10" fill="#524A42">top_prob &gt;= 0.55 AND margin &gt;= 0.08</text>
+  <text x="177.5" y="391" text-anchor="middle" font-size="10" fill="#524A42">Trusted Local Path (needs_review=False)</text>
+  <rect x="340" y="340" width="265" height="66" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="472.5" y="361" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">MEDIUM Confidence Band</text>
+  <text x="472.5" y="377" text-anchor="middle" font-size="10" fill="#524A42">top_prob &gt;= 0.374 AND margin &gt;= 0.04</text>
+  <text x="472.5" y="391" text-anchor="middle" font-size="10" fill="#524A42">Review Flag / Eligible Fallback</text>
+  <rect x="635" y="340" width="265" height="66" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="767.5" y="361" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">LOW / INSUFFICIENT Band</text>
+  <text x="767.5" y="377" text-anchor="middle" font-size="10" fill="#524A42">Below threshold -&gt; Gemini Fallback</text>
+  <text x="767.5" y="391" text-anchor="middle" font-size="10" fill="#524A42">(or safe manual_review if offline)</text>
+
+  <rect x="25" y="440" width="900" height="62" rx="8" fill="#EFEAE2" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="475.0" y="461" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">8. Deterministic Taxonomy Resolver (app/services/document_taxonomy.py) — Single Authoritative Mapping</text>
+  <text x="475.0" y="477" text-anchor="middle" font-size="10" fill="#524A42">Maps predicted document_type -&gt; canonical (document_type, Vault category, Upload destination) | UI allows editing all 3 before confirmation | is_verified ALWAYS False</text>
+
+  <line x1="200" y1="60" x2="235" y2="60" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="420" y1="60" x2="455" y2="80" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="420.8" y="55" width="32.4" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="437" y="65" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">Pass</text>
+  <polyline points="690,180 690,194 122,194 122,206" fill="none" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="220" y1="244" x2="245" y2="244" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="215.8" y="229" width="32.4" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="232" y="239" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">&gt;= 5</text>
+  <line x1="460" y1="244" x2="485" y2="244" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="447.4" y="229" width="49.2" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="472" y="239" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">&gt;= 0.55</text>
+  <line x1="710" y1="244" x2="735" y2="244" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <polyline points="830,282 830,300 472,300 472,340" fill="none" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="178" y1="406" x2="260" y2="440" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="472" y1="406" x2="472" y2="440" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />

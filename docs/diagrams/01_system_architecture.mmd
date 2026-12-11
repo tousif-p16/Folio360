@@ -1,0 +1,44 @@
+flowchart TB
+  subgraph Client["Client Tier (React 19 + Vite + TypeScript + Tailwind v4)"]
+    SPA["Browser SPA / Mobile Shell\nIn-Memory JWT + CSRF Cookie\npdfjs-dist + Canvas Cropper + QR"]
+  end
+
+  subgraph WebTier["Backend API Tier (FastAPI ASGI3 + VerifiedUvicornConfig)"]
+    MW["Middleware Stack\nCORS -> SecurityHeaders -> OAuthMW\nSelectiveGZip -> BodyLimit (2/12 MiB)"]
+    Routes["17 Domain Routers (/api/v1/*)\nSlidingWindowRateLimiter (Mem / Redis)"]
+    Services["Service Layer + Storage Abstraction\nAuth, OAuth, Profile, Portfolio, Vault, Resume, Sharing"]
+  end
+
+  subgraph Workers["PostgreSQL-Backed Background Workers"]
+    SW["Storage Worker (app.worker)\nTigris Replication + 30d Delayed Purge\n5s Poll | Heartbeat"]
+    AW["AI Sort Worker (app.ai_sort_worker)\n3 Threads | 0.4s Poll | FOR UPDATE SKIP LOCKED"]
+  end
+
+  subgraph AIPipeline["Hybrid AI / ML Engine"]
+    Pre["Document Preprocessor\nPyMuPDF Embedded Text + RapidOCR ONNX / Tesseract"]
+    LocalML["Local Hybrid ML (local-hybrid-bge-minilm-v2.0.0)\nBGE-Small + MiniLM-L6 CrossEncoder + LogReg"]
+    Gemini["Gemini API Client Pool\n5-Key AI Sort Failover + Stage 6 + Resume AI"]
+  end
+
+  subgraph DataTier["Persistence, Storage & External Services"]
+    PG[("PostgreSQL 17\n33 Tables | Alembic 0031\nSplit Roles: migrator / app")]
+    B2[("Backblaze B2\nPrimary Object Storage\nquarantine/ -> trusted/")]
+    Tigris[("Tigris S3\nSecondary Replica\nSHA-256 Verified")]
+    Clam["ClamAV clamd\nzINSTREAM Scan (3310)"]
+    Ext["Google OAuth + GitHub OAuth\nSMTP (Gmail / TLS)"]
+  end
+
+  SPA -->|"HTTPS JSON + Multipart\nBearer JWT + HttpOnly Cookie"| MW
+  MW --> Routes --> Services
+  Services --> PG
+  Services -->|"Quarantine -> Promote"| B2
+  Services --> Clam
+  Services --> Ext
+  Services -->|"Stage 6 & Resume AI"| Gemini
+  SW --> PG
+  SW -->|"Stream & Verify SHA-256"| B2
+  SW -->|"Put / Delete Replica"| Tigris
+  AW --> PG
+  AW -->|"Read Trusted Bytes"| B2
+  AW --> Pre --> LocalML
+  LocalML -->|"Low Conf / OOD / Cooldown"| Gemini

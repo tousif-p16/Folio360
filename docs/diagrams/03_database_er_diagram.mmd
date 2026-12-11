@@ -1,0 +1,35 @@
+erDiagram
+  users ||--o| user_profiles : owns
+  users ||--o{ refresh_sessions : sessions
+  users ||--o{ oauth_accounts : links
+  users ||--o{ educations : records
+  users ||--o{ projects : builds
+  users ||--o{ skills : claims
+  users ||--o{ certificates : holds
+  users ||--o{ achievements : earns
+  users ||--o{ experiences : works
+  users ||--o{ documents : uploads
+  users ||--o{ resumes : authors
+  users ||--o{ share_links : shares
+  users ||--o{ ai_sort_jobs : submits
+
+  user_profiles ||--o{ user_profile_activities : lists
+  projects ||--o{ project_images : displays
+
+  documents ||--o| document_analyses : analyzed_by
+  documents ||--o{ document_replicas : replicated_to
+  documents ||--o{ storage_recovery_events : recovery_audit
+  documents ||--o{ ai_sort_job_items : queued_in
+  ai_sort_jobs ||--o{ ai_sort_job_items : contains
+
+  educations ||--o{ education_documents : attaches
+  documents ||--o{ education_documents : linked
+  certificates }o--o| documents : primary_doc
+  certificates ||--o{ certificate_skills : tags
+  skills ||--o{ certificate_skills : linked
+  achievements ||--o{ achievement_documents : attaches
+  documents ||--o{ achievement_documents : linked
+  experiences ||--o{ experience_skills : tags
+  skills ||--o{ experience_skills : linked
+  experiences ||--o{ experience_documents : attaches
+  documents ||--o{ experience_documents : linked

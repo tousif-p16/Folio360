@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 578" width="100%" role="img" aria-label="Quick Sort End-to-End Sequence Diagram" style="font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; background:#FDFDFC;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#171614" />
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7D6551" />
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#C97C63" />
+    </marker>
+  </defs>
+
+  <rect x="20" y="18" width="125" height="62" rx="8" fill="#F3EDE6" stroke="#A98F7A" stroke-width="1.4" />
+  <text x="82.5" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">User / Browser</text>
+  <text x="82.5" y="55" text-anchor="middle" font-size="10" fill="#524A42">Mass Upload &lt;=20</text>
+  <text x="82.5" y="69" text-anchor="middle" font-size="10" fill="#524A42">3-Field Confirm</text>
+  <rect x="165" y="18" width="145" height="62" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="237.5" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">FastAPI (/api/v1)</text>
+  <text x="237.5" y="55" text-anchor="middle" font-size="10" fill="#524A42">/documents</text>
+  <text x="237.5" y="69" text-anchor="middle" font-size="10" fill="#524A42">/ai-sort/jobs, /confirm</text>
+  <rect x="330" y="18" width="145" height="62" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="402.5" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Quarantine &amp; B2</text>
+  <text x="402.5" y="55" text-anchor="middle" font-size="10" fill="#524A42">ClamAV Scan</text>
+  <text x="402.5" y="69" text-anchor="middle" font-size="10" fill="#524A42">trusted/ + SHA-256</text>
+  <rect x="495" y="18" width="145" height="62" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="567.5" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">PostgreSQL 17</text>
+  <text x="567.5" y="55" text-anchor="middle" font-size="10" fill="#524A42">ai_sort_jobs/items</text>
+  <text x="567.5" y="69" text-anchor="middle" font-size="10" fill="#524A42">document_analyses</text>
+  <rect x="660" y="18" width="130" height="62" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="725.0" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">AI Sort Worker</text>
+  <text x="725.0" y="55" text-anchor="middle" font-size="10" fill="#524A42">3 Threads (0.4s)</text>
+  <text x="725.0" y="69" text-anchor="middle" font-size="10" fill="#524A42">Attempt Fencing</text>
+  <rect x="808" y="18" width="132" height="62" rx="8" fill="#F7F4EF" stroke="#CFC6BC" stroke-width="1.4" />
+  <text x="874.0" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Hybrid ML / Gemini</text>
+  <text x="874.0" y="55" text-anchor="middle" font-size="10" fill="#524A42">PyMuPDF + RapidOCR</text>
+  <text x="874.0" y="69" text-anchor="middle" font-size="10" fill="#524A42">BGE+MiniLM / 5-Key</text>
+
+  <line x1="82" y1="108" x2="236" y2="108" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="56.0" y="93" width="206.0" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="159" y="103" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">1. POST /documents (up to 20 files)</text>
+  <line x1="236" y1="138" x2="402" y2="138" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="234.4" y="123" width="301.2" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="385" y="133" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">2. Validate -&gt; B2 Quarantine -&gt; ClamAV -&gt; B2 Trusted</text>
+  <line x1="82" y1="170" x2="236" y2="170" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="73.8" y="155" width="312.4" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="230" y="165" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">3. POST /ai-sort/jobs -&gt; Popdown Notification (pinned)</text>
+  <line x1="236" y1="200" x2="566" y2="200" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="250.4" y="185" width="301.2" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="401" y="195" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">4. Insert AiSortJob + Items (duplicate/active check)</text>
+  <line x1="724" y1="234" x2="566" y2="234" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="480.4" y="219" width="329.2" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="645" y="229" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">5. Claim Item (FOR UPDATE SKIP LOCKED, busy_doc excluded)</text>
+  <line x1="724" y1="266" x2="402" y2="266" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="451.6" y="251" width="222.8" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="563" y="261" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">6. Read Trusted Bytes + Verify SHA-256</text>
+  <line x1="724" y1="298" x2="874" y2="298" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="660.2" y="283" width="239.6" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="780" y="293" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">7. Extract Page Text -&gt; Local ML (v2.0.0)</text>
+
+  <rect x="500" y="320" width="440" height="114" rx="10" fill="#FAF9F7" stroke="#CFC6BC" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="512" y="337" font-size="10" font-weight="700" fill="#7D6551" letter-spacing="1.1">8. HYBRID CONFIDENCE &amp; FALLBACK BRANCHING (NEVER AUTO-VERIFIED)</text>
+  <rect x="516" y="346" width="194" height="76" rx="8" fill="#EEF6F0" stroke="#5E9371" stroke-width="1.4" />
+  <text x="613.0" y="367" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Path A: Trusted Local ML</text>
+  <text x="613.0" y="383" text-anchor="middle" font-size="10" fill="#524A42">High/Med Band + Clean Text</text>
+  <text x="613.0" y="397" text-anchor="middle" font-size="10" fill="#524A42">Zero Gemini API Calls</text>
+  <text x="613.0" y="411" text-anchor="middle" font-size="10" fill="#524A42">provider = &#x27;local_ml&#x27;</text>
+  <rect x="728" y="346" width="196" height="76" rx="8" fill="#FDF3EE" stroke="#C97C63" stroke-width="1.4" />
+  <text x="826.0" y="367" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171614">Path B: Gemini / Safe Fallback</text>
+  <text x="826.0" y="383" text-anchor="middle" font-size="10" fill="#524A42">Adaptive Pages -&gt; &lt;=5 Keys</text>
+  <text x="826.0" y="397" text-anchor="middle" font-size="10" fill="#524A42">429 Cooldown -&gt; local_ml</text>
+  <text x="826.0" y="411" text-anchor="middle" font-size="10" fill="#524A42">or safe &#x27;manual_review&#x27;</text>
+
+  <line x1="724" y1="456" x2="566" y2="456" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="399.2" y="441" width="491.6" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="645" y="451" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">9. Attempt-Fenced Save (suggested_category + suggested_destination, is_verified=False)</text>
+  <line x1="236" y1="490" x2="82" y2="490" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="31.0" y="475" width="458.0" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="260" y="485" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">10. Poll /ai-sort/jobs/{id} &amp; Review Suggestions (Type / Category / Destination)</text>
+  <line x1="82" y1="524" x2="236" y2="524" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="64.4" y="509" width="301.2" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="215" y="519" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">11. Explicit POST /ai-sort/confirm (with User Edits)</text>
+  <line x1="236" y1="554" x2="566" y2="554" stroke="#171614" stroke-width="1.5" marker-end="url(#arrow)" />
+  <rect x="149.6" y="539" width="502.8" height="14" rx="3" fill="#FDFDFC" fill-opacity="0.92" />
+  <text x="401" y="549" text-anchor="middle" font-size="9.5" font-weight="600" fill="#524A42">12. Lock Docs/Analyses -&gt; Update Document.category &amp; upload_destination + Route Sections</text>
+</svg>
