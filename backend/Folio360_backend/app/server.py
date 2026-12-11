@@ -520,13 +520,26 @@ def run_server(
     server.run()
 
 
+def _resolve_default_port() -> int:
+    raw_port = os.environ.get("PORT", "").strip()
+    if not raw_port:
+        return 8000
+    try:
+        port = int(raw_port)
+    except ValueError as exc:
+        raise ValueError(f"Invalid PORT environment variable: {raw_port!r}") from exc
+    if not (1 <= port <= 65535):
+        raise ValueError(f"PORT must be between 1 and 65535, got {port}")
+    return port
+
+
 def _build_cli_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.server",
         description="Run Folio360 backend with VerifiedUvicornConfig ASGI3 security boundary.",
     )
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--port", type=int, default=_resolve_default_port())
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--log-level", default=None)
     parser.add_argument("--lifespan", default=_UNSET)

@@ -1,0 +1,40 @@
+.git/
+.gitignore
+.gitattributes
+.vscode/
+.idea/
+
+# Python virtualenvs & caches
+**/.venv/
+**/venv/
+**/env/
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.coverage
+**/.coverage.*
+**/htmlcov/
+**/coverage.xml
+
+# Node / Frontend artifacts
+**/node_modules/
+**/dist/
+**/.vite/
+
+# Environment & local secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Logs & local DBs
+**/*.log
+**/logs/
+**/*.sqlite3
+**/*.db
+
+# Large docs / handover specs not needed in container
+backend/Folio360_backend/F360-P0-AUTH-SPEC-*.md
+backend/Folio360_backend/FOLIO360_COMPLETE_PROJECT_HANDOVER.md

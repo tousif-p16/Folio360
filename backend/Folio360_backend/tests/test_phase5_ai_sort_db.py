@@ -180,7 +180,7 @@ def test_phase5_db_concurrent_skip_locked_workers_and_coexistence(
         )
         assert s6.status == "completed"
         assert s6.ai_sort_status == "completed"
-        assert s6.ai_sort_document_type == "academic"
+        assert s6.ai_sort_document_type == "academic_transcript"
         assert s6.suggested_category == "marksheet"
 
         # Confirm classification -> protected against silent overwrite
