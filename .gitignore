@@ -24,3 +24,9 @@ __pycache__/
 *.log
 *.sqlite3
 *.db
+
+# Local Quick Sort datasets & non-active ML experiments
+datasets/
+backend/Folio360_backend/app/ml_artifacts/quick_sort/experiments/
+backend/Folio360_backend/app/ml_artifacts/quick_sort/local-*/
+backend/Folio360_backend/app/ml_artifacts/quick_sort/v4_training_benchmark.json
