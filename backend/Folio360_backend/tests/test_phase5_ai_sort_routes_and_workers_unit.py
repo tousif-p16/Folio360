@@ -119,7 +119,8 @@ def test_phase5_stage6_and_ai_sort_coexistence_preserves_both_pipelines() -> Non
         provider=MockAiSortProvider(),
     )
     assert ai_sort_res.ai_sort_status == "completed"
-    assert ai_sort_res.ai_sort_document_type == "academic"
+    assert ai_sort_res.ai_sort_document_type == "academic_transcript"
+    assert ai_sort_res.suggested_destination == "education"
     assert ai_sort_res.suggested_category == "marksheet"
     assert ai_sort_res.status == "pending"
     assert ai_sort_res.attempts == 0
@@ -159,7 +160,8 @@ def test_phase5_stage6_and_ai_sort_coexistence_preserves_both_pipelines() -> Non
     assert s6_dto.status == "completed"
     assert s6_dto.extracted_data is not None
     assert ai_dto.status == "completed"
-    assert ai_dto.document_type == "academic"
+    assert ai_dto.document_type == "academic_transcript"
+    assert ai_dto.suggested_destination == "education"
     assert ai_dto.suggested_category == "marksheet"
 
 

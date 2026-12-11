@@ -346,10 +346,11 @@ def test_phase4_adaptive_page_inspection_limits_and_preserves_existing_category(
         provider=MockAiSortProvider(),
     )
     assert analysis.ai_sort_status == "completed"
-    assert analysis.ai_sort_document_type == "academic"
+    assert analysis.ai_sort_document_type == "academic_transcript"
     assert analysis.status == "pending"  # Stage 6 untouched!
     assert analysis.subcategory == "transcript"
     assert analysis.suggested_category == "marksheet"
+    assert analysis.suggested_destination == "education"
     assert analysis.pages_inspected == 2  # stopped after page 2 instead of sending all 5 pages
     assert analysis.needs_review is False
     assert doc.category == "resume"  # untouched until explicit confirmation!
