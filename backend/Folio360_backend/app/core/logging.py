@@ -47,6 +47,11 @@ KEY_VALUE_PATTERN = re.compile(
     r')["\']?\s*[:=]\s*)(?!\[REDACTED\])(?:["\']([^"\']*)["\']|([^\s,;&"\'#]+))'
 )
 
+MULTI_KEY_VALUE_PATTERN = re.compile(
+    r'(?i)(["\']?ai_sort_gemini_backup_api_keys["\']?\s*[:=]\s*)(?!\[REDACTED\])'
+    r'(?:["\']([^"\']*)["\']|(\[[^\]\r\n]*\]|[^\s;&"\'#]+))'
+)
+
 _SENSITIVE_QUERY_PARAM_NAMES: frozenset[str] = frozenset(
     {
         "code",
@@ -195,6 +200,7 @@ def sanitize_log_text(text: Any) -> str:
     sanitized = COOKIE_PATTERN.sub(_replace_credential, sanitized)
 
     # 4. Redact key-value assignments (JSON, query params, configuration, custom cookie keys)
+    sanitized = MULTI_KEY_VALUE_PATTERN.sub(_replace_credential, sanitized)
     sanitized = KEY_VALUE_PATTERN.sub(_replace_credential, sanitized)
     if _EXTRA_SENSITIVE_KEY_PATTERN is not None:
         sanitized = _EXTRA_SENSITIVE_KEY_PATTERN.sub(_replace_credential, sanitized)

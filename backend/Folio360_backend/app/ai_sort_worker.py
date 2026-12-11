@@ -18,6 +18,10 @@ from app.services.ai_sort_service import (
     process_next_ai_sort_item,
     recover_abandoned_ai_sort_items,
 )
+from app.services.quick_sort_classifier import (
+    LocalClassifierUnavailableError,
+    get_local_quick_sort_classifier,
+)
 
 logger = logging.getLogger("folio360.worker.ai_sort")
 
@@ -27,6 +31,8 @@ _HEARTBEAT_PATH = Path(
         str(Path(tempfile.gettempdir()) / "folio360_ai_sort_worker_heartbeat"),
     )
 )
+_IDLE_WAIT_SECONDS = 0.4
+_WORKER_CONCURRENCY = 3
 
 
 def _touch_heartbeat(path: Path = _HEARTBEAT_PATH) -> None:
@@ -65,6 +71,14 @@ def main() -> None:
 
     settings = get_settings()
     setup_logging(settings.LOG_LEVEL)
+    if getattr(settings, "AI_SORT_LOCAL_ML_ENABLED", True):
+        try:
+            get_local_quick_sort_classifier(settings)
+        except LocalClassifierUnavailableError as exc:
+            logger.warning(
+                "Local Quick Sort classifier unavailable at worker startup: %s",
+                exc,
+            )
     engine = build_engine(settings)
     session_factory = build_sessionmaker(engine)
 
@@ -76,28 +90,53 @@ def main() -> None:
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
 
-    logger.info("AI Sort worker started")
-    try:
+    def _worker_loop(worker_idx: int) -> None:
         while not stop_event.is_set():
             cycle_ok = False
+            processed = 0
             with session_factory() as db:
                 try:
-                    stats = run_ai_sort_worker_cycle(db, settings=settings)
+                    if worker_idx == 0:
+                        stats = run_ai_sort_worker_cycle(db, settings=settings)
+                        processed = stats["processed"]
+                    else:
+                        while not stop_event.is_set() and process_next_ai_sort_item(db, settings=settings):
+                            processed += 1
+                            if processed >= 10:
+                                break
                     cycle_ok = True
                 except Exception as exc:
                     db.rollback()
                     logger.error(
-                        "AI Sort worker cycle error: exception=%s",
+                        "AI Sort worker cycle error (worker=%d): exception=%s",
+                        worker_idx,
                         type(exc).__name__,
                     )
-                    stats = {"abandoned_recovered": 0, "processed": 0}
 
-            if cycle_ok:
+            if cycle_ok and worker_idx == 0:
                 _touch_heartbeat()
 
-            if stats["processed"] == 0:
-                stop_event.wait(3.0)
+            if processed == 0:
+                stop_event.wait(_IDLE_WAIT_SECONDS)
+
+    logger.info("AI Sort worker started (concurrency=%d, poll=%.2fs)", _WORKER_CONCURRENCY, _IDLE_WAIT_SECONDS)
+    threads = [
+        threading.Thread(
+            target=_worker_loop,
+            args=(idx,),
+            name=f"ai-sort-worker-{idx}",
+            daemon=True,
+        )
+        for idx in range(1, _WORKER_CONCURRENCY)
+    ]
+    try:
+        for t in threads:
+            t.start()
+        _worker_loop(0)
     finally:
+        stop_event.set()
+        for t in threads:
+            t.join(timeout=5.0)
         engine.dispose()
         logger.info("AI Sort worker stopped")
 

@@ -8,11 +8,11 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -354,6 +354,9 @@ class Settings(BaseSettings):
     AI_SORT_PROVIDER: Literal["none", "gemini", "mock"] = "none"
     AI_SORT_GEMINI_API_KEY: SecretStr | None = None
     AI_SORT_GEMINI_BACKUP_API_KEY: SecretStr | None = None
+    AI_SORT_GEMINI_BACKUP_API_KEYS: Annotated[list[SecretStr], NoDecode] = Field(
+        default_factory=list
+    )
     AI_SORT_GEMINI_MODEL: str = "gemini-3.8-flash"
     AI_SORT_GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com"
     AI_SORT_TIMEOUT_SECONDS: float = Field(default=30.0, gt=1.0, le=120.0)
@@ -363,6 +366,19 @@ class Settings(BaseSettings):
     AI_SORT_BATCH_MAX_DOCS: int = Field(default=20, ge=1, le=100)
     AI_SORT_IMAGE_MAX_DIM_PX: int = Field(default=1600, ge=512, le=4096)
     AI_SORT_IMAGE_JPEG_QUALITY: int = Field(default=85, ge=40, le=95)
+    # Phase 3 Quick Sort Local ML + Hybrid Policy (None = defer to validated model manifest thresholds)
+    AI_SORT_LOCAL_ML_ENABLED: bool = True
+    AI_SORT_MODEL_DIR: str | None = None
+    AI_SORT_CONFIDENCE_HIGH_THRESHOLD: float | None = Field(default=None, ge=0.0, le=1.0)
+    AI_SORT_CONFIDENCE_MEDIUM_THRESHOLD: float | None = Field(default=None, ge=0.0, le=1.0)
+    AI_SORT_CONFIDENCE_MIN_MARGIN: float | None = Field(default=None, ge=0.0, le=1.0)
+    AI_SORT_MEDIUM_CONFIDENCE_ACTION: Literal["review", "gemini"] = "gemini"
+    AI_SORT_LOCAL_ALLOWED_TYPES: list[str] = Field(default_factory=lambda: ["project_report"])
+    AI_SORT_LOCAL_MIN_HIGH_CONFIDENCE_FLOOR: float = Field(default=0.72, ge=0.0, le=1.0)
+    AI_SORT_LOCAL_MIN_MARGIN_FLOOR: float = Field(default=0.15, ge=0.0, le=1.0)
+    AI_SORT_MIN_CLASS_SUPPORT: int = Field(default=3, ge=1, le=1000)
+    AI_SORT_GEMINI_COOLDOWN_SECONDS: float = Field(default=60.0, ge=0.0, le=3600.0)
+    AI_SORT_MAX_EXTRACTED_CHARS_PER_PAGE: int = Field(default=4000, ge=256, le=32000)
 
     @property
     def oauth_enabled(self) -> bool:
@@ -592,6 +608,46 @@ class Settings(BaseSettings):
         if not raw.strip():
             return None
         return SecretStr(raw)
+
+    @field_validator("AI_SORT_GEMINI_BACKUP_API_KEYS", mode="before")
+    @classmethod
+    def parse_ai_sort_gemini_backup_api_keys(cls, value: Any) -> list[SecretStr]:
+        """Parse AI_SORT_GEMINI_BACKUP_API_KEYS from list, JSON array, or CSV without exposing secrets."""
+        if value is None:
+            return []
+        if isinstance(value, SecretStr):
+            raw_list = _parse_string_list_setting(
+                value.get_secret_value(),
+                field_name="AI_SORT_GEMINI_BACKUP_API_KEYS",
+                allow_empty_string=True,
+            )
+            return [SecretStr(item) for item in raw_list]
+        if isinstance(value, list):
+            parsed_secrets: list[SecretStr] = []
+            for item in value:
+                raw_item = (
+                    item.get_secret_value()
+                    if isinstance(item, SecretStr)
+                    else item
+                )
+                if not isinstance(raw_item, str):
+                    raise ValueError(
+                        "Each entry in AI_SORT_GEMINI_BACKUP_API_KEYS must be a string or SecretStr"
+                    )
+                stripped = raw_item.strip()
+                if stripped:
+                    parsed_secrets.append(SecretStr(stripped))
+            return parsed_secrets
+        if isinstance(value, str):
+            raw_list = _parse_string_list_setting(
+                value,
+                field_name="AI_SORT_GEMINI_BACKUP_API_KEYS",
+                allow_empty_string=True,
+            )
+            return [SecretStr(item) for item in raw_list]
+        raise ValueError(
+            "AI_SORT_GEMINI_BACKUP_API_KEYS must be a list of strings, JSON array, or comma-separated string"
+        )
 
     @field_validator(
         "S3_ENDPOINT_URL",
