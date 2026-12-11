@@ -115,7 +115,7 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
       className="space-y-3 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-elevated)] p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] ${headerBadgeClass}`}
@@ -133,13 +133,13 @@ export const AiSortJobProgressPanel: React.FC<AiSortJobProgressPanelProps> = ({
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {jobs.length > 1 && (
             <select
               aria-label="Select recent AI Sort job"
               value={job.id}
               onChange={(e) => onSelectJob(e.target.value)}
-              className="rounded-full border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
+              className="min-w-0 max-w-full rounded-full border border-[var(--border-medium)] bg-[var(--bg-main)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--text-primary)] focus:outline-none cursor-pointer"
             >
               {jobs.map((entry) => (
                 <option key={entry.id} value={entry.id}>
